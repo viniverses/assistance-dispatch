@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AssistanceDispatch.Api/AssistanceDispatch.Api.csproj" />
+    <Project Path="src/AssistanceDispatch.Application/AssistanceDispatch.Application.csproj" />
+    <Project Path="src/AssistanceDispatch.Domain/AssistanceDispatch.Domain.csproj" />
+    <Project Path="src/AssistanceDispatch.Infrastructure/AssistanceDispatch.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AssistanceDispatch.Domain.Tests/AssistanceDispatch.Domain.Tests.csproj" />
+  </Folder>
+</Solution>
