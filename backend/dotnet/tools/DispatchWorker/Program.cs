@@ -1,7 +1,8 @@
+using System.Net;
 using System.Net.Http.Json;
-using AssistanceDispatch.Application;
 using AssistanceDispatch.Application.Interfaces;
 using AssistanceDispatch.Infrastructure;
+using AssistanceDispatch.Infrastructure.Messaging;
 
 var builder = Host.CreateApplicationBuilder(args);
 
@@ -11,26 +12,32 @@ var workerToken = builder.Configuration["DispatchWorker:Token"]
     ?? throw new InvalidOperationException("DispatchWorker:Token is required for the dispatch worker.");
 var apiBaseUri = new Uri(apiBaseUrl.TrimEnd('/') + "/");
 
-builder.Services.AddApplication();
 builder.Services.AddHttpClient<IDispatchNotifier, ApiDispatchNotifier>(client =>
 {
     client.BaseAddress = apiBaseUri;
     client.Timeout = TimeSpan.FromSeconds(10);
-    client.DefaultRequestHeaders.Add("X-Dispatch-Worker-Token", workerToken);
+    client.DefaultRequestHeaders.Add(InternalDispatchConstants.WorkerTokenHeader, workerToken);
 });
 builder.Services.AddInfrastructure(builder.Configuration);
 
 await builder.Build().RunAsync();
 
-internal sealed class ApiDispatchNotifier(HttpClient http) : IDispatchNotifier
+internal sealed class ApiDispatchNotifier(
+    HttpClient http,
+    ILogger<ApiDispatchNotifier> logger) : IDispatchNotifier
 {
+    private const int MaxAttempts = 3;
+
     public Task NotifyOfferSentAsync(
         Guid requestId,
         Guid providerId,
         int roundNumber,
         decimal radiusKilometers,
         CancellationToken ct = default) =>
-        PostAsync("internal/dispatch/offer", new InternalOfferNotice(requestId, providerId, roundNumber, radiusKilometers), ct);
+        PostWithRetryAsync(
+            InternalDispatchConstants.OfferPath,
+            new InternalOfferNotice(requestId, providerId, roundNumber, radiusKilometers),
+            ct);
 
     public Task NotifyRequestStatusChangedAsync(
         Guid requestId,
@@ -39,28 +46,74 @@ internal sealed class ApiDispatchNotifier(HttpClient http) : IDispatchNotifier
         decimal? finalAmount = null,
         string? currency = null,
         CancellationToken ct = default) =>
-        PostAsync("internal/dispatch/status", new InternalStatusNotice(requestId, status, providerId, finalAmount, currency), ct);
+        PostWithRetryAsync(
+            InternalDispatchConstants.StatusPath,
+            new InternalStatusNotice(requestId, status, providerId, finalAmount, currency),
+            ct);
 
     public Task NotifyOperatorNoProviderFoundAsync(
         Guid requestId,
         DateTimeOffset occurredAt,
         CancellationToken ct = default) =>
-        PostAsync("internal/dispatch/no-provider", new InternalNoProviderNotice(requestId, occurredAt), ct);
+        PostWithRetryAsync(
+            InternalDispatchConstants.NoProviderPath,
+            new InternalNoProviderNotice(requestId, occurredAt),
+            ct);
 
-    private async Task PostAsync<T>(string path, T payload, CancellationToken ct)
+    private async Task PostWithRetryAsync<T>(string path, T payload, CancellationToken ct)
     {
-        using var response = await http.PostAsJsonAsync(path, payload, ct);
-        response.EnsureSuccessStatusCode();
+        for (var attempt = 1; attempt <= MaxAttempts; attempt++)
+        {
+            try
+            {
+                using var response = await http.PostAsJsonAsync(path, payload, ct);
+                if (response.IsSuccessStatusCode)
+                {
+                    return;
+                }
+
+                var isTransient = (int)response.StatusCode >= 500 ||
+                                  response.StatusCode == HttpStatusCode.RequestTimeout ||
+                                  response.StatusCode == HttpStatusCode.TooManyRequests;
+
+                if (!isTransient || attempt == MaxAttempts)
+                {
+                    logger.LogError(
+                        "Internal dispatch callback POST {Path} failed with HTTP {StatusCode} (attempt {Attempt}/{MaxAttempts}).",
+                        path,
+                        (int)response.StatusCode,
+                        attempt,
+                        MaxAttempts);
+                    response.EnsureSuccessStatusCode();
+                }
+
+                logger.LogWarning(
+                    "Transient HTTP {StatusCode} calling POST {Path} (attempt {Attempt}/{MaxAttempts}); retrying.",
+                    (int)response.StatusCode,
+                    path,
+                    attempt,
+                    MaxAttempts);
+            }
+            catch (HttpRequestException ex) when (attempt < MaxAttempts)
+            {
+                logger.LogWarning(
+                    ex,
+                    "Network error calling POST {Path} (attempt {Attempt}/{MaxAttempts}); retrying.",
+                    path,
+                    attempt,
+                    MaxAttempts);
+            }
+            catch (TaskCanceledException ex) when (!ct.IsCancellationRequested && attempt < MaxAttempts)
+            {
+                logger.LogWarning(
+                    ex,
+                    "Timeout calling POST {Path} (attempt {Attempt}/{MaxAttempts}); retrying.",
+                    path,
+                    attempt,
+                    MaxAttempts);
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(250 * attempt), ct);
+        }
     }
-
-    private sealed record InternalOfferNotice(Guid RequestId, Guid ProviderId, int RoundNumber, decimal RadiusKilometers);
-
-    private sealed record InternalStatusNotice(
-        Guid RequestId,
-        string Status,
-        Guid? ProviderId,
-        decimal? FinalAmount,
-        string? Currency);
-
-    private sealed record InternalNoProviderNotice(Guid RequestId, DateTimeOffset OccurredAt);
 }

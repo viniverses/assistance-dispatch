@@ -10,14 +10,15 @@ using Microsoft.Extensions.Logging;
 
 var builder = Host.CreateApplicationBuilder(args);
 
-var positionalBaseUrl = args.FirstOrDefault(arg => !arg.StartsWith('-'));
+var positionalBaseUrl = args.FirstOrDefault(arg =>
+    Uri.TryCreate(arg, UriKind.Absolute, out var uri) &&
+    (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps));
+
 var baseUrl = (positionalBaseUrl
     ?? builder.Configuration["API_BASE_URL"]
     ?? "http://localhost:5000").TrimEnd('/');
 var rabbitMqUrl = builder.Configuration.GetConnectionString("RabbitMq")
     ?? "amqp://guest:guest@localhost:5672";
-
-Console.WriteLine($"[Simulator] Connecting to Assistance Dispatch API at {baseUrl}");
 
 builder.Services.AddSingleton<SimulatedProviderRegistry>();
 builder.Services.AddHttpClient(SimulatorHttp.ClientName, client =>
@@ -47,7 +48,11 @@ builder.Services.AddMassTransit(x =>
 
 builder.Services.AddHostedService<ProviderSimulatorWorker>();
 
-await builder.Build().RunAsync();
+var host = builder.Build();
+var startupLogger = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("ProviderSimulator");
+startupLogger.LogInformation("Connecting to Assistance Dispatch API at {BaseUrl}", baseUrl);
+
+await host.RunAsync();
 
 internal static class SimulatorHttp
 {
@@ -57,13 +62,35 @@ internal static class SimulatorHttp
 internal sealed class SimulatedProviderRegistry
 {
     private readonly ConcurrentDictionary<Guid, SimulatedProvider> _providers = new();
+    private readonly ConcurrentDictionary<string, Guid> _idsByName = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<Guid, Task> _inFlightTasks = new();
+    private readonly TaskCompletionSource _readyTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public IEnumerable<SimulatedProvider> Values => _providers.Values;
 
-    public void Add(SimulatedProvider provider) => _providers[provider.Id] = provider;
+    public bool ContainsName(string name) => _idsByName.ContainsKey(name);
+
+    public void Add(SimulatedProvider provider)
+    {
+        _providers[provider.Id] = provider;
+        _idsByName[provider.Name] = provider.Id;
+    }
 
     public bool TryGetValue(Guid id, out SimulatedProvider provider) =>
         _providers.TryGetValue(id, out provider!);
+
+    public void MarkReady() => _readyTcs.TrySetResult();
+
+    public Task WaitUntilReadyAsync(CancellationToken ct) => _readyTcs.Task.WaitAsync(ct);
+
+    public void TrackTask(Task task)
+    {
+        var key = Guid.NewGuid();
+        _inFlightTasks[key] = task;
+        _ = task.ContinueWith(_ => _inFlightTasks.TryRemove(key, out var _), TaskScheduler.Default);
+    }
+
+    public Task WaitForInFlightTasksAsync() => Task.WhenAll(_inFlightTasks.Values);
 }
 
 internal sealed class ProviderSimulatorWorker(
@@ -82,9 +109,9 @@ internal sealed class ProviderSimulatorWorker(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await RegisterProvidersWithRetryAsync(stoppingToken);
+        providers.MarkReady();
 
-        Console.WriteLine("[Simulator] Listening for offers on RabbitMQ. Press Ctrl+C to stop.");
-        Console.WriteLine("[Simulator] Tip: create a request in Scalar (POST /api/requests) to watch providers compete!");
+        logger.LogInformation("Listening for offers on RabbitMQ. Press Ctrl+C to stop.");
 
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
         try
@@ -93,6 +120,7 @@ internal sealed class ProviderSimulatorWorker(
             {
                 using var http = httpClientFactory.CreateClient(SimulatorHttp.ClientName);
 
+                var updatedCount = 0;
                 foreach (var provider in providers.Values)
                 {
                     try
@@ -102,19 +130,21 @@ internal sealed class ProviderSimulatorWorker(
                             new { latitude = provider.Latitude, longitude = provider.Longitude },
                             stoppingToken);
                         response.EnsureSuccessStatusCode();
+                        updatedCount++;
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
-                        Console.WriteLine($"[GPS Error] {provider.Name}: {ex.Message}");
+                        logger.LogWarning(ex, "GPS heartbeat failed for provider {ProviderName} ({ProviderId}).", provider.Name, provider.Id);
                     }
                 }
 
-                Console.WriteLine($"[GPS] Heartbeat sent for {providers.Values.Count()} providers.");
+                logger.LogInformation("GPS heartbeat sent for {UpdatedCount} simulated providers.", updatedCount);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
-            Console.WriteLine("[Simulator] Shutting down...");
+            logger.LogInformation("Shutting down simulator and waiting for in-flight offer tasks...");
+            await providers.WaitForInFlightTasksAsync();
         }
     }
 
@@ -128,10 +158,15 @@ internal sealed class ProviderSimulatorWorker(
             try
             {
                 using var http = httpClientFactory.CreateClient(SimulatorHttp.ClientName);
-                var existingOnline = await TryFetchOnlineProvidersAsync(http, stoppingToken);
+                var existingOnline = await FetchOnlineProvidersAsync(http, stoppingToken);
 
                 foreach (var seed in Seeds)
                 {
+                    if (providers.ContainsName(seed.Name))
+                    {
+                        continue;
+                    }
+
                     var existing = existingOnline.FirstOrDefault(p =>
                         string.Equals(p.Name, seed.Name, StringComparison.Ordinal) &&
                         p.ActiveRequestId is null);
@@ -174,7 +209,7 @@ internal sealed class ProviderSimulatorWorker(
                     locationResponse.EnsureSuccessStatusCode();
 
                     providers.Add(provider);
-                    Console.WriteLine($"[Simulator] Online: {provider.Name} ({provider.Id})");
+                    logger.LogInformation("Simulated provider online: {ProviderName} ({ProviderId})", provider.Name, provider.Id);
                 }
 
                 return;
@@ -196,19 +231,14 @@ internal sealed class ProviderSimulatorWorker(
         }
     }
 
-    private static async Task<IReadOnlyList<OnlineProviderDto>> TryFetchOnlineProvidersAsync(
+    private static async Task<IReadOnlyList<OnlineProviderDto>> FetchOnlineProvidersAsync(
         HttpClient http,
         CancellationToken ct)
     {
-        try
-        {
-            var result = await http.GetFromJsonAsync<List<OnlineProviderDto>>("api/providers", ct);
-            return result ?? [];
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return [];
-        }
+        using var response = await http.GetAsync("api/providers", ct);
+        response.EnsureSuccessStatusCode();
+        var result = await response.Content.ReadFromJsonAsync<List<OnlineProviderDto>>(ct);
+        return result ?? [];
     }
 }
 
@@ -218,12 +248,14 @@ internal sealed class SimulatedProviderOfferConsumer(
     IHostApplicationLifetime lifetime,
     ILogger<SimulatedProviderOfferConsumer> logger) : IConsumer<OfferSentEvent>
 {
-    public Task Consume(ConsumeContext<OfferSentEvent> context)
+    public async Task Consume(ConsumeContext<OfferSentEvent> context)
     {
+        await providers.WaitUntilReadyAsync(context.CancellationToken);
+
         var offer = context.Message;
         if (!providers.TryGetValue(offer.ProviderId, out var provider))
         {
-            return Task.CompletedTask;
+            return;
         }
 
         logger.LogInformation(
@@ -235,7 +267,7 @@ internal sealed class SimulatedProviderOfferConsumer(
 
         // Detach the simulated multi-step provider workflow from the RabbitMQ consume pipeline
         // so the message is acknowledged immediately and transient HTTP errors don't replay accept/start/complete.
-        _ = Task.Run(async () =>
+        var workflowTask = Task.Run(async () =>
         {
             try
             {
@@ -246,6 +278,7 @@ internal sealed class SimulatedProviderOfferConsumer(
                     offer.RequestId,
                     offer.RoundNumber,
                     offer.RadiusKilometers,
+                    logger,
                     lifetime.ApplicationStopping);
             }
             catch (OperationCanceledException) when (lifetime.ApplicationStopping.IsCancellationRequested)
@@ -262,22 +295,31 @@ internal sealed class SimulatedProviderOfferConsumer(
             }
         }, lifetime.ApplicationStopping);
 
-        return Task.CompletedTask;
+        providers.TrackTask(workflowTask);
     }
 }
 
 internal static class SimulatedProviderOfferHandler
 {
+    private const int MaxStepRetries = 3;
+
     public static async Task HandleOfferAsync(
         HttpClient http,
         SimulatedProvider provider,
         Guid requestId,
         int roundNumber,
         decimal radiusKm,
+        ILogger logger,
         CancellationToken ct)
     {
         var delayMs = Random.Shared.Next(1000, 4000);
-        Console.WriteLine($"[Offer] {provider.Name} received offer for {requestId} (Round {roundNumber}, {radiusKm} km). Thinking for {delayMs}ms...");
+        logger.LogInformation(
+            "[Offer] {ProviderName} thinking for {DelayMs}ms on request {RequestId} (Round {RoundNumber}, {RadiusKm} km).",
+            provider.Name,
+            delayMs,
+            requestId,
+            roundNumber,
+            radiusKm);
 
         await Task.Delay(delayMs, ct);
 
@@ -287,7 +329,11 @@ internal static class SimulatedProviderOfferHandler
                 $"api/requests/{requestId}/decline",
                 new { providerId = provider.Id },
                 ct);
-            Console.WriteLine($"[Decline] {provider.Name} declined {requestId} (HTTP {(int)declineResponse.StatusCode}).");
+            logger.LogInformation(
+                "[Decline] {ProviderName} declined request {RequestId} (HTTP {StatusCode}).",
+                provider.Name,
+                requestId,
+                (int)declineResponse.StatusCode);
             return;
         }
 
@@ -298,44 +344,125 @@ internal static class SimulatedProviderOfferHandler
 
         if (acceptResponse.StatusCode == HttpStatusCode.Conflict)
         {
-            Console.WriteLine($"[Lost Race] {provider.Name} tried to accept {requestId}, but another provider won (409 Conflict).");
+            logger.LogInformation(
+                "[Lost Race] {ProviderName} tried to accept request {RequestId}, but another provider won (409).",
+                provider.Name,
+                requestId);
             return;
         }
 
         if (!acceptResponse.IsSuccessStatusCode)
         {
-            Console.WriteLine($"[Accept Rejected] {provider.Name} got HTTP {(int)acceptResponse.StatusCode} for {requestId}.");
+            logger.LogWarning(
+                "[Accept Rejected] {ProviderName} got HTTP {StatusCode} for request {RequestId}.",
+                provider.Name,
+                (int)acceptResponse.StatusCode,
+                requestId);
             return;
         }
 
-        Console.WriteLine($"[WON!] {provider.Name} accepted request {requestId}!");
+        logger.LogInformation("[Accepted] {ProviderName} accepted request {RequestId}.", provider.Name, requestId);
 
-        // Simulate driving to location, starting service, and completing it
         await Task.Delay(TimeSpan.FromSeconds(10), ct);
-        using var startResponse = await http.PostAsJsonAsync(
+
+        var started = await PostStepWithRetryAsync(
+            http,
             $"api/requests/{requestId}/start",
             new { providerId = provider.Id },
+            "Start",
+            provider.Name,
+            requestId,
+            logger,
             ct);
 
-        if (!startResponse.IsSuccessStatusCode)
+        if (!started)
         {
             return;
         }
 
-        Console.WriteLine($"[InProgress] {provider.Name} arrived and started service for {requestId}.");
+        logger.LogInformation("[InProgress] {ProviderName} arrived and started service for request {RequestId}.", provider.Name, requestId);
 
         await Task.Delay(TimeSpan.FromSeconds(15), ct);
         var actualDistance = Math.Round((decimal)(Random.Shared.NextDouble() * 15.0 + 3.0), 2);
-        using var completeResponse = await http.PostAsJsonAsync(
+
+        var completed = await PostStepWithRetryAsync(
+            http,
             $"api/requests/{requestId}/complete",
             new { providerId = provider.Id, actualDistanceKilometers = actualDistance },
+            "Complete",
+            provider.Name,
+            requestId,
+            logger,
             ct);
 
-        if (completeResponse.IsSuccessStatusCode)
+        if (completed)
         {
-            var body = await completeResponse.Content.ReadAsStringAsync(ct);
-            Console.WriteLine($"[Completed] {provider.Name} finished {requestId} ({actualDistance} km) -> {body}");
+            logger.LogInformation(
+                "[Completed] {ProviderName} finished request {RequestId} ({ActualDistanceKm} km).",
+                provider.Name,
+                requestId,
+                actualDistance);
         }
+    }
+
+    private static async Task<bool> PostStepWithRetryAsync<TPayload>(
+        HttpClient http,
+        string path,
+        TPayload payload,
+        string stepName,
+        string providerName,
+        Guid requestId,
+        ILogger logger,
+        CancellationToken ct)
+    {
+        for (var attempt = 1; attempt <= MaxStepRetries; attempt++)
+        {
+            try
+            {
+                using var response = await http.PostAsJsonAsync(path, payload, ct);
+                if (response.IsSuccessStatusCode)
+                {
+                    return true;
+                }
+
+                var isTransient = (int)response.StatusCode >= 500 ||
+                                  response.StatusCode == HttpStatusCode.RequestTimeout ||
+                                  response.StatusCode == HttpStatusCode.TooManyRequests;
+
+                if (!isTransient || attempt == MaxStepRetries)
+                {
+                    logger.LogWarning(
+                        "[{StepName} Failed] {ProviderName} got HTTP {StatusCode} for request {RequestId} (attempt {Attempt}/{MaxAttempts}).",
+                        stepName,
+                        providerName,
+                        (int)response.StatusCode,
+                        requestId,
+                        attempt,
+                        MaxStepRetries);
+                    return false;
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                logger.LogWarning(
+                    ex,
+                    "[{StepName} Transient Error] {ProviderName} on request {RequestId} (attempt {Attempt}/{MaxAttempts}).",
+                    stepName,
+                    providerName,
+                    requestId,
+                    attempt,
+                    MaxStepRetries);
+
+                if (attempt == MaxStepRetries)
+                {
+                    return false;
+                }
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(attempt), ct);
+        }
+
+        return false;
     }
 }
 
