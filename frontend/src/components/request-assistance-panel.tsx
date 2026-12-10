@@ -2,26 +2,23 @@
 
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import {
-  ArrowRight,
-  Car,
-  CheckCircle2,
-  Truck,
-  XCircle,
-} from "lucide-react";
+import { ArrowRight, Car, Truck } from "lucide-react";
 import { toast } from "sonner";
 import {
   ApiError,
   dispatchApi,
   formatMoney,
-  STATUS_LABELS,
+  SERVICE_LABELS,
   type AssistanceRequestDto,
   type EstimatePriceResult,
   type ServiceType,
 } from "@/lib/api";
-import type { SelectedAddress } from "@/lib/address-search";
+import {
+  DESTINATION_PRESETS,
+  ORIGIN_PRESETS,
+  type SelectedAddress,
+} from "@/lib/address-search";
 import { AddressAutocomplete } from "./address-autocomplete";
-import { StatusBadge } from "./status-badge";
 
 const SERVICE_OPTIONS: {
   type: ServiceType;
@@ -31,57 +28,25 @@ const SERVICE_OPTIONS: {
 }[] = [
   {
     type: "TowTruck",
-    label: "Tow Truck",
+    label: SERVICE_LABELS.TowTruck,
     subtitle: "Standard winch",
     icon: Truck,
   },
   {
     type: "Flatbed",
-    label: "Flatbed",
+    label: SERVICE_LABELS.Flatbed,
     subtitle: "Full platform",
     icon: Truck,
   },
   {
     type: "Taxi",
-    label: "Taxi",
+    label: SERVICE_LABELS.Taxi,
     subtitle: "Passenger ride",
     icon: Car,
   },
 ];
 
-export const ORIGIN_PRESETS: SelectedAddress[] = [
-  {
-    address: "Praca da Se, Se, Sao Paulo - SP",
-    latitude: -23.55052,
-    longitude: -46.633308,
-  },
-  {
-    address: "Av. Paulista, 1578 - Bela Vista, Sao Paulo - SP",
-    latitude: -23.561414,
-    longitude: -46.655882,
-  },
-];
-
-export const DESTINATION_PRESETS: SelectedAddress[] = [
-  {
-    address: "Av. Paulista, 1578 - Bela Vista, Sao Paulo - SP",
-    latitude: -23.561414,
-    longitude: -46.655882,
-  },
-  {
-    address: "Aeroporto de Congonhas, Vila Congonhas, Sao Paulo - SP",
-    latitude: -23.626111,
-    longitude: -46.656389,
-  },
-  {
-    address: "Pinheiros, Sao Paulo - SP",
-    latitude: -23.5673,
-    longitude: -46.6939,
-  },
-];
-
 const DEMO_INSURED_ID = "01945000-0000-7000-8000-000000000001";
-const LIFECYCLE_STEPS = ["Searching", "Accepted", "InProgress", "Completed"] as const;
 
 interface RequestAssistancePanelProps {
   serviceType: ServiceType;
@@ -90,9 +55,7 @@ interface RequestAssistancePanelProps {
   destination: SelectedAddress | null;
   onOriginChange: (address: SelectedAddress | null) => void;
   onDestinationChange: (address: SelectedAddress | null) => void;
-  activeRequest: AssistanceRequestDto | null;
   onRequestCreated: (request: AssistanceRequestDto) => void;
-  onRequestUpdated: (request: AssistanceRequestDto) => void;
 }
 
 export function RequestAssistancePanel({
@@ -102,9 +65,7 @@ export function RequestAssistancePanel({
   destination,
   onOriginChange,
   onDestinationChange,
-  activeRequest,
   onRequestCreated,
-  onRequestUpdated,
 }: RequestAssistancePanelProps) {
   const shouldReduceMotion = useReducedMotion();
 
@@ -112,54 +73,68 @@ export function RequestAssistancePanel({
   const [vehicleModel, setVehicleModel] = useState("Toyota Corolla");
   const [vehicleColor, setVehicleColor] = useState("White");
 
-  const [estimatesByService, setEstimatesByService] = useState<
-    Partial<Record<ServiceType, EstimatePriceResult>>
-  >({});
-  const [isEstimating, setIsEstimating] = useState(false);
+  const [estimateState, setEstimateState] = useState<{
+    key: string;
+    results: Partial<Record<ServiceType, EstimatePriceResult>>;
+  }>({ key: "", results: {} });
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isCancelling, setIsCancelling] = useState(false);
 
   const requiresVehicle = serviceType === "TowTruck" || serviceType === "Flatbed";
   const requiresDestination = serviceType === "Taxi";
 
+  const estimateKey = origin
+    ? `${origin.latitude.toFixed(6)},${origin.longitude.toFixed(6)}|${
+        destination
+          ? `${destination.latitude.toFixed(6)},${destination.longitude.toFixed(6)}`
+          : ""
+      }`
+    : "";
+
+  const estimatesByService =
+    estimateKey && estimateState.key === estimateKey ? estimateState.results : {};
+  const isEstimating = Boolean(estimateKey && estimateState.key !== estimateKey);
+
   useEffect(() => {
-    if (!origin) {
-      setEstimatesByService({});
+    if (!origin || !estimateKey) {
       return;
     }
 
-    let cancelled = false;
-    setIsEstimating(true);
+    const controller = new AbortController();
 
     Promise.all(
       SERVICE_OPTIONS.map(async (option) => {
+        if (option.type === "Taxi" && !destination) {
+          return [option.type, undefined] as const;
+        }
         try {
-          const result = await dispatchApi.estimatePrice({
-            serviceType: option.type,
-            originLatitude: origin.latitude,
-            originLongitude: origin.longitude,
-            destinationLatitude: destination?.latitude ?? null,
-            destinationLongitude: destination?.longitude ?? null,
-          });
+          const result = await dispatchApi.estimatePrice(
+            {
+              serviceType: option.type,
+              originLatitude: origin.latitude,
+              originLongitude: origin.longitude,
+              destinationLatitude: destination?.latitude ?? null,
+              destinationLongitude: destination?.longitude ?? null,
+            },
+            controller.signal,
+          );
           return [option.type, result] as const;
         } catch {
           return [option.type, undefined] as const;
         }
       }),
     ).then((entries) => {
-      if (cancelled) return;
+      if (controller.signal.aborted) return;
       const next: Partial<Record<ServiceType, EstimatePriceResult>> = {};
       for (const [type, value] of entries) {
         if (value) next[type] = value;
       }
-      setEstimatesByService(next);
-      setIsEstimating(false);
+      setEstimateState({ key: estimateKey, results: next });
     });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [origin, destination]);
+  }, [origin, destination, estimateKey]);
 
   const selectedEstimate = estimatesByService[serviceType];
 
@@ -176,6 +151,23 @@ export function RequestAssistancePanel({
       return;
     }
 
+    const trimmedPlate = vehiclePlate.trim().toUpperCase();
+    const trimmedModel = vehicleModel.trim();
+    const trimmedColor = vehicleColor.trim();
+
+    if (requiresVehicle && (!trimmedPlate || !trimmedModel)) {
+      toast.error("Please provide vehicle plate and model.");
+      return;
+    }
+
+    if (
+      destination &&
+      Math.abs(origin.latitude - destination.latitude) < 0.0001 &&
+      Math.abs(origin.longitude - destination.longitude) < 0.0001
+    ) {
+      toast.warning("Pick-up and drop-off points are identical; pricing as 0 km.");
+    }
+
     setIsSubmitting(true);
     try {
       const created = await dispatchApi.createRequest({
@@ -187,12 +179,34 @@ export function RequestAssistancePanel({
         destinationLatitude: destination?.latitude ?? null,
         destinationLongitude: destination?.longitude ?? null,
         destinationAddress: destination?.address ?? null,
-        vehiclePlate: requiresVehicle ? vehiclePlate : null,
-        vehicleModel: requiresVehicle ? vehicleModel : null,
-        vehicleColor: requiresVehicle ? vehicleColor : null,
+        vehiclePlate: requiresVehicle ? trimmedPlate : null,
+        vehicleModel: requiresVehicle ? trimmedModel : null,
+        vehicleColor: requiresVehicle ? trimmedColor || null : null,
       });
 
-      const fullRequest = await dispatchApi.getRequest(created.requestId);
+      const fullRequest = await dispatchApi.getRequest(created.requestId).catch(
+        (): AssistanceRequestDto => ({
+          id: created.requestId,
+          insuredId: DEMO_INSURED_ID,
+          serviceType,
+          status: created.status,
+          originLatitude: origin.latitude,
+          originLongitude: origin.longitude,
+          originAddress: origin.address,
+          destinationLatitude: destination?.latitude ?? null,
+          destinationLongitude: destination?.longitude ?? null,
+          destinationAddress: destination?.address ?? null,
+          vehiclePlate: requiresVehicle ? trimmedPlate : null,
+          vehicleModel: requiresVehicle ? trimmedModel : null,
+          vehicleColor: requiresVehicle ? trimmedColor || null : null,
+          estimatedAmount: created.estimatedAmount,
+          finalAmount: null,
+          currency: created.currency,
+          acceptedProviderId: null,
+          createdAt: new Date().toISOString(),
+        }),
+      );
+
       onRequestCreated(fullRequest);
       toast.success("Assistance request dispatched. Searching nearby providers...");
     } catch (err) {
@@ -201,25 +215,6 @@ export function RequestAssistancePanel({
       setIsSubmitting(false);
     }
   }
-
-  async function handleCancelActive() {
-    if (!activeRequest) return;
-    setIsCancelling(true);
-    try {
-      await dispatchApi.cancelRequest(activeRequest.id, "Cancelled by insured");
-      const updated = await dispatchApi.getRequest(activeRequest.id);
-      onRequestUpdated(updated);
-      toast.info("Assistance request cancelled.");
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Failed to cancel request.");
-    } finally {
-      setIsCancelling(false);
-    }
-  }
-
-  const currentStepIndex = activeRequest
-    ? LIFECYCLE_STEPS.indexOf(activeRequest.status as (typeof LIFECYCLE_STEPS)[number])
-    : -1;
 
   return (
     <div className="space-y-4">
@@ -268,13 +263,20 @@ export function RequestAssistancePanel({
             </div>
           </div>
 
-          {/* Service cards: clean monochrome hierarchy, zero rainbow gradients */}
+          {/* Service cards */}
           <div className="mb-5">
-            <span className="mb-2 block text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+            <span
+              id="service-type-label"
+              className="mb-2 block text-[11px] font-medium uppercase tracking-wider text-zinc-400"
+            >
               Service
             </span>
 
-            <div className="grid grid-cols-3 gap-2.5">
+            <div
+              role="group"
+              aria-labelledby="service-type-label"
+              className="grid grid-cols-3 gap-2.5"
+            >
               {SERVICE_OPTIONS.map(({ type, label, subtitle, icon: Icon }) => {
                 const selected = serviceType === type;
                 const price = estimatesByService[type];
@@ -283,6 +285,7 @@ export function RequestAssistancePanel({
                   <button
                     key={type}
                     type="button"
+                    aria-pressed={selected}
                     onClick={() => onServiceTypeChange(type)}
                     className={`btn-press flex flex-col items-start rounded-xl border bg-white p-3 text-left ${
                       selected
@@ -329,12 +332,14 @@ export function RequestAssistancePanel({
                 transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
                 className="mb-5 border-t border-zinc-200/70 pt-4"
               >
-                <label className="mb-2 block text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                <span className="mb-2 block text-[11px] font-medium uppercase tracking-wider text-zinc-400">
                   Vehicle
-                </label>
+                </span>
                 <div className="grid grid-cols-3 gap-2">
                   <input
                     type="text"
+                    aria-label="Vehicle plate"
+                    maxLength={20}
                     value={vehiclePlate}
                     onChange={(e) => setVehiclePlate(e.target.value.toUpperCase())}
                     placeholder="Plate"
@@ -343,6 +348,8 @@ export function RequestAssistancePanel({
                   />
                   <input
                     type="text"
+                    aria-label="Vehicle model"
+                    maxLength={100}
                     value={vehicleModel}
                     onChange={(e) => setVehicleModel(e.target.value)}
                     placeholder="Model"
@@ -351,6 +358,8 @@ export function RequestAssistancePanel({
                   />
                   <input
                     type="text"
+                    aria-label="Vehicle color"
+                    maxLength={50}
                     value={vehicleColor}
                     onChange={(e) => setVehicleColor(e.target.value)}
                     placeholder="Color"
@@ -361,7 +370,7 @@ export function RequestAssistancePanel({
             )}
           </AnimatePresence>
 
-          {/* Primary CTA (optical alignment: ps-4 pe-3.5 with trailing arrow) */}
+          {/* Primary CTA */}
           <button
             type="submit"
             disabled={isSubmitting || !origin || (requiresDestination && !destination)}
@@ -371,105 +380,13 @@ export function RequestAssistancePanel({
               {isSubmitting
                 ? "Dispatching..."
                 : selectedEstimate
-                  ? `Dispatch ${serviceType === "TowTruck" ? "Tow Truck" : serviceType} · ${formatMoney(selectedEstimate.estimatedAmount, selectedEstimate.currency)}`
+                  ? `Dispatch ${SERVICE_LABELS[serviceType]} · ${formatMoney(selectedEstimate.estimatedAmount, selectedEstimate.currency)}`
                   : "Confirm & Dispatch"}
             </span>
             <ArrowRight size={16} strokeWidth={2} absoluteStrokeWidth />
           </button>
         </div>
       </form>
-
-      {/* Live Dispatch Tracker Card */}
-      <AnimatePresence mode="wait">
-        {activeRequest && (
-          <motion.div
-            key="active-dispatch-card"
-            initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.97, y: 6 }}
-            transition={{ type: "spring", duration: 0.36, bounce: 0.12 }}
-            className={`surface-floating aurora-panel overflow-hidden rounded-3xl ${
-              activeRequest.status === "Searching" ? "aurora-searching" : ""
-            }`}
-          >
-            <div className="relative z-10 p-5">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                    Active Dispatch
-                  </p>
-                  <p className="font-mono text-xs font-semibold text-zinc-900">
-                    #{activeRequest.id.slice(0, 8)}
-                  </p>
-                </div>
-                <StatusBadge status={activeRequest.status} />
-              </div>
-
-              <div className="mt-4 grid grid-cols-4 gap-1.5">
-                {LIFECYCLE_STEPS.map((step, idx) => {
-                  const isDone =
-                    currentStepIndex > idx || activeRequest.status === "Completed";
-                  const isCurrent = activeRequest.status === step;
-                  return (
-                    <div key={step} className="space-y-1.5">
-                      <div
-                        className={`h-1.5 rounded-full transition-colors duration-200 ${
-                          isCurrent
-                            ? "bg-[#5b50f5]"
-                            : isDone
-                              ? "bg-emerald-500"
-                              : "bg-zinc-200"
-                        }`}
-                      />
-                      <p
-                        className={`truncate text-[10px] font-medium ${
-                          isCurrent
-                            ? "text-zinc-950"
-                            : isDone
-                              ? "text-emerald-700"
-                              : "text-zinc-400"
-                        }`}
-                      >
-                        {STATUS_LABELS[step]}
-                      </p>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="relative z-10 flex items-center justify-between bg-zinc-950 px-5 py-3.5 text-white">
-              <div className="flex items-center gap-2">
-                <CheckCircle2
-                  size={16}
-                  strokeWidth={2}
-                  absoluteStrokeWidth
-                  className="text-emerald-400"
-                />
-                <span className="text-sm font-semibold tabular-nums">
-                  {formatMoney(
-                    activeRequest.finalAmount ?? activeRequest.estimatedAmount,
-                    activeRequest.currency,
-                  )}
-                </span>
-              </div>
-
-              {(activeRequest.status === "Searching" ||
-                activeRequest.status === "Accepted") && (
-                <button
-                  type="button"
-                  onClick={handleCancelActive}
-                  disabled={isCancelling}
-                  className="btn-press inline-flex items-center gap-1.5 rounded-xl bg-white/12 py-1.5 ps-2.5 pe-3 text-xs font-medium text-white hover:bg-white/20 disabled:opacity-50"
-                >
-                  <XCircle size={14} strokeWidth={2} absoluteStrokeWidth />
-                  {isCancelling ? "Cancelling..." : "Cancel"}
-                </button>
-              )}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }

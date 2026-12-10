@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import {
   AlertCircle,
@@ -16,19 +16,22 @@ import {
   ApiError,
   dispatchApi,
   formatMoney,
+  SERVICE_LABELS,
   type AssistanceRequestDto,
   type AssistanceRequestStatus,
-  type ServiceType,
 } from "@/lib/api";
 import { StatusBadge } from "./status-badge";
 
+export type OperatorFilter = AssistanceRequestStatus | "All" | "ActiveJobs";
+
 const STATUS_FILTERS: {
-  value: AssistanceRequestStatus | "All";
+  value: OperatorFilter;
   label: string;
   dot?: string;
 }[] = [
   { value: "All", label: "All" },
   { value: "Searching", label: "Searching", dot: "bg-amber-500" },
+  { value: "ActiveJobs", label: "Active Jobs", dot: "bg-indigo-500" },
   { value: "Accepted", label: "Accepted", dot: "bg-sky-500" },
   { value: "InProgress", label: "In Progress", dot: "bg-indigo-500" },
   { value: "NoProviderFound", label: "No Provider", dot: "bg-rose-500" },
@@ -36,18 +39,13 @@ const STATUS_FILTERS: {
   { value: "Cancelled", label: "Cancelled", dot: "bg-zinc-400" },
 ];
 
-const SERVICE_LABELS: Record<ServiceType, string> = {
-  TowTruck: "Tow Truck",
-  Flatbed: "Flatbed",
-  Taxi: "Taxi",
-};
-
 interface OperatorDashboardProps {
   requests: AssistanceRequestDto[];
-  selectedFilter: AssistanceRequestStatus | "All";
+  selectedFilter: OperatorFilter;
   isLoading: boolean;
-  onFilterChange: (filter: AssistanceRequestStatus | "All") => void;
+  onFilterChange: (filter: OperatorFilter) => void;
   onRefresh: () => void;
+  onSelectRequest: (request: AssistanceRequestDto) => void;
 }
 
 export function OperatorDashboard({
@@ -56,23 +54,58 @@ export function OperatorDashboard({
   isLoading,
   onFilterChange,
   onRefresh,
+  onSelectRequest,
 }: OperatorDashboardProps) {
   const shouldReduceMotion = useReducedMotion();
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmKey, setConfirmKey] = useState<string | null>(null);
   const [spinCount, setSpinCount] = useState(0);
   const [isSpinning, setIsSpinning] = useState(false);
+  const spinTimerRef = useRef<number | null>(null);
+  const confirmTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (spinTimerRef.current !== null) window.clearTimeout(spinTimerRef.current);
+      if (confirmTimerRef.current !== null) window.clearTimeout(confirmTimerRef.current);
+    };
+  }, []);
+
+  function armConfirmation(key: string) {
+    setConfirmKey(key);
+    if (confirmTimerRef.current !== null) {
+      window.clearTimeout(confirmTimerRef.current);
+    }
+    confirmTimerRef.current = window.setTimeout(() => {
+      confirmTimerRef.current = null;
+      setConfirmKey((prev) => (prev === key ? null : prev));
+    }, 3500);
+  }
 
   function handleRefreshClick() {
     setSpinCount((c) => c + 1);
     setIsSpinning(true);
     onRefresh();
-    window.setTimeout(() => setIsSpinning(false), 550);
+    if (spinTimerRef.current !== null) {
+      window.clearTimeout(spinTimerRef.current);
+    }
+    spinTimerRef.current = window.setTimeout(() => {
+      spinTimerRef.current = null;
+      setIsSpinning(false);
+    }, 550);
   }
 
-  async function handleReopen(id: string) {
-    setBusyId(id);
+  async function handleReopen(req: AssistanceRequestDto) {
+    const key = `reopen:${req.id}`;
+    if (req.status === "Accepted" && confirmKey !== key) {
+      armConfirmation(key);
+      return;
+    }
+
+    setConfirmKey(null);
+    setBusyId(req.id);
     try {
-      await dispatchApi.reopenSearch(id);
+      await dispatchApi.reopenSearch(req.id);
       toast.success("New dispatch search round started.");
       onRefresh();
     } catch (err) {
@@ -82,10 +115,17 @@ export function OperatorDashboard({
     }
   }
 
-  async function handleCancel(id: string) {
-    setBusyId(id);
+  async function handleCancel(req: AssistanceRequestDto) {
+    const key = `cancel:${req.id}`;
+    if (confirmKey !== key) {
+      armConfirmation(key);
+      return;
+    }
+
+    setConfirmKey(null);
+    setBusyId(req.id);
     try {
-      await dispatchApi.cancelRequest(id, "Cancelled by operator");
+      await dispatchApi.cancelRequest(req.id, "Cancelled by operator");
       toast.info("Request cancelled by operator.");
       onRefresh();
     } catch (err) {
@@ -95,11 +135,20 @@ export function OperatorDashboard({
     }
   }
 
+  // Always compute KPIs from the complete unfiltered request list
   const searchingCount = requests.filter((r) => r.status === "Searching").length;
   const noProviderCount = requests.filter((r) => r.status === "NoProviderFound").length;
   const activeCount = requests.filter(
     (r) => r.status === "Accepted" || r.status === "InProgress",
   ).length;
+
+  const filteredRequests = requests.filter((r) => {
+    if (selectedFilter === "All") return true;
+    if (selectedFilter === "ActiveJobs") {
+      return r.status === "Accepted" || r.status === "InProgress";
+    }
+    return r.status === selectedFilter;
+  });
 
   return (
     <div className="space-y-4">
@@ -129,10 +178,10 @@ export function OperatorDashboard({
         <button
           type="button"
           onClick={() =>
-            onFilterChange(selectedFilter === "InProgress" ? "All" : "InProgress")
+            onFilterChange(selectedFilter === "ActiveJobs" ? "All" : "ActiveJobs")
           }
           className={`surface-card-interactive btn-press flex items-center justify-between rounded-2xl p-4 text-left ${
-            selectedFilter === "InProgress" ? "ring-1 ring-zinc-950" : ""
+            selectedFilter === "ActiveJobs" ? "ring-1 ring-zinc-950" : ""
           }`}
         >
           <div>
@@ -201,6 +250,7 @@ export function OperatorDashboard({
                 <button
                   key={filter.value}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => onFilterChange(filter.value)}
                   className={`btn-press inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium ${
                     active
@@ -249,7 +299,7 @@ export function OperatorDashboard({
         </div>
 
         <div className="scroll-contain max-h-[calc(100vh-230px)] overflow-auto">
-          {requests.length === 0 ? (
+          {filteredRequests.length === 0 ? (
             <div className="px-6 py-16 text-center text-sm text-zinc-500">
               No assistance requests found for this filter.
             </div>
@@ -266,25 +316,33 @@ export function OperatorDashboard({
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100">
-                {requests.map((req) => {
+                {filteredRequests.map((req) => {
                   const isBusy = busyId === req.id;
                   const canReopen =
                     req.status === "NoProviderFound" || req.status === "Accepted";
                   const canCancel =
-                    req.status === "Searching" || req.status === "Accepted";
+                    req.status === "Searching" ||
+                    req.status === "Accepted" ||
+                    req.status === "NoProviderFound";
                   const ServiceIcon = req.serviceType === "Taxi" ? Car : Truck;
+                  const confirmingReopen = confirmKey === `reopen:${req.id}`;
+                  const confirmingCancel = confirmKey === `cancel:${req.id}`;
 
                   return (
                     <tr
                       key={req.id}
-                      className="transition-colors duration-150 hover:bg-zinc-50/90"
+                      onClick={() => onSelectRequest(req)}
+                      className="cursor-pointer transition-colors duration-150 hover:bg-zinc-50/90"
                     >
                       <td className="px-5 py-3.5">
                         <div className="font-mono text-xs font-semibold text-zinc-900">
                           #{req.id.slice(0, 8)}
                         </div>
                         <div className="mt-0.5 text-[11px] tabular-nums text-zinc-400">
-                          {new Date(req.createdAt).toLocaleTimeString()}
+                          {new Date(req.createdAt).toLocaleTimeString("en-US", {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
                         </div>
                       </td>
                       <td className="px-4 py-3.5">
@@ -306,8 +364,8 @@ export function OperatorDashboard({
                           <span>
                             <span className="font-mono font-medium text-zinc-800">
                               {req.vehiclePlate}
-                            </span>{" "}
-                            · {req.vehicleModel}
+                            </span>
+                            {req.vehicleModel ? ` · ${req.vehicleModel}` : ""}
                           </span>
                         ) : (
                           <span className="text-zinc-400">—</span>
@@ -316,28 +374,39 @@ export function OperatorDashboard({
                       <td className="px-4 py-3.5 text-right font-semibold tabular-nums text-zinc-900">
                         {formatMoney(req.finalAmount ?? req.estimatedAmount, req.currency)}
                       </td>
-                      <td className="px-5 py-3.5 text-right">
+                      <td
+                        className="px-5 py-3.5 text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <div className="inline-flex items-center gap-1.5">
                           {canReopen && (
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() => handleReopen(req.id)}
-                              className="btn-press inline-flex items-center gap-1 rounded-lg bg-zinc-950 py-1 ps-2 pe-2.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+                              onClick={() => void handleReopen(req)}
+                              className={`btn-press inline-flex items-center gap-1 rounded-lg py-1 ps-2 pe-2.5 text-xs font-medium text-white disabled:opacity-50 ${
+                                confirmingReopen
+                                  ? "bg-amber-600 hover:bg-amber-700"
+                                  : "bg-zinc-950 hover:bg-zinc-800"
+                              }`}
                             >
                               <RotateCcw size={12} strokeWidth={2} absoluteStrokeWidth />
-                              Reopen
+                              {confirmingReopen ? "Confirm?" : "Reopen"}
                             </button>
                           )}
                           {canCancel && (
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() => handleCancel(req.id)}
-                              className="btn-press inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 py-1 ps-2 pe-2.5 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                              onClick={() => void handleCancel(req)}
+                              className={`btn-press inline-flex items-center gap-1 rounded-lg border py-1 ps-2 pe-2.5 text-xs font-medium disabled:opacity-50 ${
+                                confirmingCancel
+                                  ? "border-rose-600 bg-rose-600 text-white hover:bg-rose-700"
+                                  : "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                              }`}
                             >
                               <XCircle size={12} strokeWidth={2} absoluteStrokeWidth />
-                              Cancel
+                              {confirmingCancel ? "Confirm?" : "Cancel"}
                             </button>
                           )}
                           {!canReopen && !canCancel && (

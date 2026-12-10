@@ -9,7 +9,7 @@ const STATUS_STYLES: Record<
     badge: "bg-zinc-100 text-zinc-700 border-zinc-200/80",
   },
   Searching: {
-    dot: "bg-amber-500 animate-pulse",
+    dot: "bg-amber-500 animate-pulse motion-reduce:animate-none",
     badge: "bg-amber-50 text-amber-800 border-amber-200/80",
   },
   Accepted: {
@@ -17,7 +17,7 @@ const STATUS_STYLES: Record<
     badge: "bg-sky-50 text-sky-800 border-sky-200/80",
   },
   InProgress: {
-    dot: "bg-indigo-500 animate-pulse",
+    dot: "bg-indigo-500 animate-pulse motion-reduce:animate-none",
     badge: "bg-indigo-50 text-indigo-800 border-indigo-200/80",
   },
   Completed: {

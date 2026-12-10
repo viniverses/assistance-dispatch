@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Car,
@@ -23,6 +23,7 @@ import {
   SERVICE_LABELS,
   STATUS_LABELS,
   type AssistanceRequestDto,
+  type AssistanceRequestStatus,
   type ProviderDto,
 } from "@/lib/api";
 import { StatusBadge } from "./status-badge";
@@ -31,6 +32,7 @@ const LIFECYCLE_STEPS = ["Searching", "Accepted", "InProgress", "Completed"] as 
 
 interface RequestTrackingPanelProps {
   request: AssistanceRequestDto;
+  realStatus?: AssistanceRequestStatus;
   onlineProviders: ProviderDto[];
   onBack: () => void;
   onRequestUpdated: (updated: AssistanceRequestDto) => void;
@@ -41,9 +43,14 @@ function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): nu
   const toRad = (deg: number) => (deg * Math.PI) / 180;
   const dLat = toRad(lat2 - lat1);
   const dLon = toRad(lon2 - lon1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  const a = Math.min(
+    1,
+    Math.max(
+      0,
+      Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2,
+    ),
+  );
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
@@ -71,6 +78,7 @@ function formatFallbackPhone(providerId: string): string {
 
 export function RequestTrackingPanel({
   request,
+  realStatus,
   onlineProviders,
   onBack,
   onRequestUpdated,
@@ -80,29 +88,53 @@ export function RequestTrackingPanel({
   const [copiedPhone, setCopiedPhone] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [isReopening, setIsReopening] = useState(false);
-
-  // Prefer live polling data from onlineProviders; fall back to direct fetch by ID
-  const liveProvider =
-    onlineProviders.find((p) => p.id === request.acceptedProviderId) ?? fetchedProvider;
+  const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!request.acceptedProviderId) {
-      setFetchedProvider(null);
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Prefer live polling data from onlineProviders; fall back to direct fetch only if IDs match
+  const matchingFetchedProvider =
+    fetchedProvider && fetchedProvider.id === request.acceptedProviderId
+      ? fetchedProvider
+      : null;
+
+  const liveProvider =
+    onlineProviders.find((p) => p.id === request.acceptedProviderId) ??
+    matchingFetchedProvider;
+
+  useEffect(() => {
+    const providerId = request.acceptedProviderId;
+    if (!providerId) {
       return;
     }
 
-    let cancelled = false;
+    const controller = new AbortController();
     dispatchApi
-      .getProvider(request.acceptedProviderId)
+      .getProvider(providerId, controller.signal)
       .then((data) => {
-        if (!cancelled) setFetchedProvider(data);
+        if (!controller.signal.aborted) {
+          setFetchedProvider(data);
+        }
       })
       .catch(() => {});
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [request.acceptedProviderId]);
+
+  const effectiveBackendStatus = realStatus ?? request.status;
+  const canCancel =
+    effectiveBackendStatus === "Searching" ||
+    effectiveBackendStatus === "Accepted" ||
+    effectiveBackendStatus === "NoProviderFound";
+  const canReopen = effectiveBackendStatus === "NoProviderFound";
 
   const currentStepIndex = LIFECYCLE_STEPS.indexOf(
     request.status as (typeof LIFECYCLE_STEPS)[number],
@@ -143,7 +175,9 @@ export function RequestTrackingPanel({
         };
       case "Accepted":
         return {
-          title: liveProvider ? `${liveProvider.name.split("(")[0].trim()} is on the way` : "Provider is on the way",
+          title: liveProvider
+            ? `${liveProvider.name.split("(")[0].trim()} is on the way`
+            : "Provider is on the way",
           subtitle:
             providerDistanceKm != null
               ? `Currently ~${providerDistanceKm.toFixed(1)} km from pick-up`
@@ -176,17 +210,39 @@ export function RequestTrackingPanel({
 
   async function handleCopyPhone() {
     if (!providerPhone) return;
-    await navigator.clipboard.writeText(providerPhone).catch(() => {});
-    setCopiedPhone(true);
-    toast.success("Phone number copied");
-    window.setTimeout(() => setCopiedPhone(false), 1800);
+    if (!navigator.clipboard?.writeText) {
+      toast.error("Clipboard is unavailable in this browser context.");
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(providerPhone);
+      setCopiedPhone(true);
+      toast.success("Phone number copied");
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedPhone(false);
+      }, 1800);
+    } catch {
+      toast.error("Failed to copy phone number.");
+    }
   }
 
   async function handleCancel() {
     setIsCancelling(true);
     try {
       await dispatchApi.cancelRequest(request.id, "Cancelled by insured");
-      const updated = await dispatchApi.getRequest(request.id);
+      const updated = await dispatchApi.getRequest(request.id).catch(
+        (): AssistanceRequestDto => ({
+          ...request,
+          status: "Cancelled",
+          cancelledAt: new Date().toISOString(),
+          cancellationReason: "Cancelled by insured",
+        }),
+      );
       onRequestUpdated(updated);
       toast.info("Assistance request cancelled.");
     } catch (err) {
@@ -200,7 +256,14 @@ export function RequestTrackingPanel({
     setIsReopening(true);
     try {
       await dispatchApi.reopenSearch(request.id);
-      const updated = await dispatchApi.getRequest(request.id);
+      const updated = await dispatchApi.getRequest(request.id).catch(
+        (): AssistanceRequestDto => ({
+          ...request,
+          status: "Searching",
+          acceptedProviderId: null,
+          acceptedAt: null,
+        }),
+      );
       onRequestUpdated(updated);
       toast.success("New dispatch round started.");
     } catch (err) {
@@ -297,7 +360,7 @@ export function RequestTrackingPanel({
           </div>
         </div>
 
-        {/* Assigned Provider Card (iFood-style driver details + contact + locate) */}
+        {/* Assigned Provider Card */}
         {liveProvider ? (
           <div className="rounded-2xl border border-zinc-200/90 bg-white p-4 shadow-xs">
             <div className="flex items-center justify-between gap-3">
@@ -366,7 +429,12 @@ export function RequestTrackingPanel({
         ) : request.status === "Searching" ? (
           <div className="flex items-center gap-3 rounded-2xl border border-dashed border-zinc-300 bg-zinc-50/70 p-4">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-[#5b50f5]">
-              <Radar size={18} strokeWidth={2} absoluteStrokeWidth className="animate-pulse" />
+              <Radar
+                size={18}
+                strokeWidth={2}
+                absoluteStrokeWidth
+                className="animate-pulse motion-reduce:animate-none"
+              />
             </div>
             <div>
               <p className="text-xs font-semibold text-zinc-900">
@@ -449,20 +517,8 @@ export function RequestTrackingPanel({
           </div>
         </div>
 
-        {/* Footer actions */}
-        {(request.status === "Searching" || request.status === "Accepted") && (
-          <button
-            type="button"
-            onClick={handleCancel}
-            disabled={isCancelling}
-            className="btn-press inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border border-rose-200 bg-rose-50 py-3 ps-3 pe-3.5 text-sm font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
-          >
-            <XCircle size={16} strokeWidth={2} absoluteStrokeWidth />
-            {isCancelling ? "Cancelling..." : "Cancel Request"}
-          </button>
-        )}
-
-        {request.status === "NoProviderFound" && (
+        {/* Footer actions (gated by real backend status so visual hold never triggers 422) */}
+        {canReopen && (
           <button
             type="button"
             onClick={handleReopen}
@@ -471,6 +527,18 @@ export function RequestTrackingPanel({
           >
             <RotateCcw size={15} strokeWidth={2} absoluteStrokeWidth />
             {isReopening ? "Restarting..." : "Retry Dispatch Search"}
+          </button>
+        )}
+
+        {canCancel && (
+          <button
+            type="button"
+            onClick={handleCancel}
+            disabled={isCancelling}
+            className="btn-press inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border border-rose-200 bg-rose-50 py-3 ps-3 pe-3.5 text-sm font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+          >
+            <XCircle size={16} strokeWidth={2} absoluteStrokeWidth />
+            {isCancelling ? "Cancelling..." : "Cancel Request"}
           </button>
         )}
       </div>

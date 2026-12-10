@@ -1,26 +1,30 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { toast } from "sonner";
 import {
   dispatchApi,
+  isTerminalStatus,
   type AssistanceRequestDto,
   type AssistanceRequestStatus,
   type ProviderDto,
   type ServiceType,
 } from "@/lib/api";
-import type { SelectedAddress } from "@/lib/address-search";
+import {
+  DESTINATION_PRESETS,
+  ORIGIN_PRESETS,
+  type SelectedAddress,
+} from "@/lib/address-search";
 import { useDispatchHub } from "@/lib/use-dispatch-hub";
 import { AppSidebar, type ActiveTab } from "@/components/app-sidebar";
 import { DispatchMap } from "@/components/dispatch-map";
 import { HistoryPanel } from "@/components/history-panel";
-import { OperatorDashboard } from "@/components/operator-dashboard";
 import {
-  DESTINATION_PRESETS,
-  ORIGIN_PRESETS,
-  RequestAssistancePanel,
-} from "@/components/request-assistance-panel";
+  OperatorDashboard,
+  type OperatorFilter,
+} from "@/components/operator-dashboard";
+import { RequestAssistancePanel } from "@/components/request-assistance-panel";
 import { RequestTrackingPanel } from "@/components/request-tracking-panel";
 
 export default function HomePage() {
@@ -38,9 +42,9 @@ export default function HomePage() {
     requestId: string;
     status: AssistanceRequestStatus;
   } | null>(null);
-  const [requests, setRequests] = useState<AssistanceRequestDto[]>([]);
+  const [allRequests, setAllRequests] = useState<AssistanceRequestDto[]>([]);
   const [providers, setProviders] = useState<ProviderDto[]>([]);
-  const [statusFilter, setStatusFilter] = useState<AssistanceRequestStatus | "All">("All");
+  const [statusFilter, setStatusFilter] = useState<OperatorFilter>("All");
   const [isLoadingRequests, setIsLoadingRequests] = useState(false);
   const [apiHealthy, setApiHealthy] = useState<boolean | null>(null);
   const [focusPoint, setFocusPoint] = useState<{
@@ -49,78 +53,153 @@ export default function HomePage() {
   } | null>(null);
   const [mapResetNonce, setMapResetNonce] = useState(0);
 
-  const loadRequests = useCallback(async (filter: AssistanceRequestStatus | "All") => {
+  const activeRequestIdRef = useRef<string | null>(null);
+  const requestsFetchSeqRef = useRef(0);
+
+  useEffect(() => {
+    activeRequestIdRef.current = activeRequest?.id ?? null;
+  }, [activeRequest?.id]);
+
+  const loadAllRequests = useCallback(async (signal?: AbortSignal) => {
+    const seq = ++requestsFetchSeqRef.current;
     setIsLoadingRequests(true);
     try {
-      const data = await dispatchApi.listRequests(filter === "All" ? undefined : filter);
-      setRequests(data);
+      const data = await dispatchApi.listRequests(undefined, signal);
+      if (seq === requestsFetchSeqRef.current) {
+        setAllRequests(data);
+      }
     } catch {
-      // API may be offline
+      // API may be offline or request aborted
     } finally {
-      setIsLoadingRequests(false);
+      if (seq === requestsFetchSeqRef.current) {
+        setIsLoadingRequests(false);
+      }
     }
   }, []);
 
-  const loadProviders = useCallback(async () => {
+  const loadProviders = useCallback(async (signal?: AbortSignal) => {
     try {
-      const data = await dispatchApi.listOnlineProviders();
-      setProviders(data);
+      const data = await dispatchApi.listOnlineProviders(signal);
+      if (!signal?.aborted) {
+        setProviders(data);
+      }
     } catch {
-      // API may be offline
+      // API may be offline or request aborted
     }
   }, []);
 
+  // Initial load + periodic provider polling (5s) + periodic health check (30s)
   useEffect(() => {
-    dispatchApi.checkHealth().then(setApiHealthy);
-    loadRequests(statusFilter);
-    loadProviders();
+    const controller = new AbortController();
 
-    const interval = window.setInterval(loadProviders, 5000);
-    return () => window.clearInterval(interval);
-  }, [loadRequests, loadProviders, statusFilter]);
+    const fetchInitial = async () => {
+      const [healthy, requestsData, providersData] = await Promise.all([
+        dispatchApi.checkHealth(controller.signal),
+        dispatchApi.listRequests(undefined, controller.signal).catch(() => null),
+        dispatchApi.listOnlineProviders(controller.signal).catch(() => null),
+      ]);
+      if (controller.signal.aborted) return;
+      setApiHealthy(healthy);
+      if (requestsData) setAllRequests(requestsData);
+      if (providersData) setProviders(providersData);
+    };
+
+    void fetchInitial();
+
+    const providerInterval = window.setInterval(() => {
+      if (document.hidden) return;
+      void loadProviders();
+    }, 5000);
+
+    const healthInterval = window.setInterval(() => {
+      if (document.hidden) return;
+      void dispatchApi.checkHealth().then(setApiHealthy);
+    }, 30000);
+
+    return () => {
+      controller.abort();
+      window.clearInterval(providerInterval);
+      window.clearInterval(healthInterval);
+    };
+  }, [loadProviders]);
+
+  // Poll active request every 3s ONLY while tracking a non-terminal request and tab is visible
+  const activeRequestId = activeRequest?.id ?? null;
+  const activeRequestIsTerminal = activeRequest
+    ? isTerminalStatus(activeRequest.status)
+    : false;
 
   useEffect(() => {
-    const requestId = activeRequest?.id;
-    if (!requestId || !isTrackingView) return;
+    if (!activeRequestId || !isTrackingView || activeRequestIsTerminal) return;
 
     let isCurrent = true;
+    let activeController: AbortController | null = null;
+
     const refreshActiveRequest = async () => {
-      const refreshed = await dispatchApi.getRequest(requestId).catch(() => null);
-      if (isCurrent && refreshed) {
+      if (document.hidden) return;
+      activeController?.abort();
+      const controller = new AbortController();
+      activeController = controller;
+
+      const refreshed = await dispatchApi
+        .getRequest(activeRequestId, controller.signal)
+        .catch(() => null);
+      if (isCurrent && refreshed && activeRequestIdRef.current === activeRequestId) {
         setActiveRequest(refreshed);
       }
     };
 
     void refreshActiveRequest();
-    const interval = window.setInterval(refreshActiveRequest, 3000);
+    const interval = window.setInterval(() => {
+      void refreshActiveRequest();
+    }, 3000);
+
     return () => {
       isCurrent = false;
+      activeController?.abort();
       window.clearInterval(interval);
     };
-  }, [activeRequest?.id, isTrackingView]);
+  }, [activeRequestId, isTrackingView, activeRequestIsTerminal]);
 
   const { connectionState } = useDispatchHub({
     joinOperators: true,
-    trackedRequestId: activeRequest?.id ?? null,
+    trackedRequestId: activeRequestId,
     onStatusChanged: async (evt) => {
-      if (activeRequest && evt.requestId === activeRequest.id) {
-        const refreshed = await dispatchApi.getRequest(evt.requestId).catch(() => null);
-        if (refreshed) {
+      const targetId = evt.requestId;
+      if (activeRequestIdRef.current === targetId) {
+        const refreshed = await dispatchApi.getRequest(targetId).catch(() => null);
+        if (refreshed && activeRequestIdRef.current === targetId) {
           setActiveRequest(refreshed);
         }
       }
-      loadRequests(statusFilter);
-      loadProviders();
+      void loadAllRequests();
+      void loadProviders();
     },
     onNoProviderFound: (evt) => {
       toast.warning(`No provider found for request #${evt.requestId.slice(0, 6)}`, {
         description: "Open History or Operations to force a new search round.",
       });
-      loadRequests(statusFilter);
+      void loadAllRequests();
+    },
+    onReconnected: () => {
+      void dispatchApi.checkHealth().then(setApiHealthy);
+      void loadAllRequests();
+      void loadProviders();
+      const currentId = activeRequestIdRef.current;
+      if (currentId) {
+        void dispatchApi
+          .getRequest(currentId)
+          .then((refreshed) => {
+            if (activeRequestIdRef.current === currentId) {
+              setActiveRequest(refreshed);
+            }
+          })
+          .catch(() => {});
+      }
     },
   });
 
-  const noProviderAlerts = requests.filter((r) => r.status === "NoProviderFound").length;
+  const noProviderAlerts = allRequests.filter((r) => r.status === "NoProviderFound").length;
 
   function handleSelectTab(tab: ActiveTab) {
     if (tab === activeTab && isPanelOpen) {
@@ -147,7 +226,7 @@ export default function HomePage() {
 
   function openTrackingForRequest(req: AssistanceRequestDto) {
     setActiveRequest(req);
-    setIsLiveTracking(req.status !== "Completed");
+    setIsLiveTracking(!isTerminalStatus(req.status));
     setVisualStatusOverride(null);
     setServiceType(req.serviceType);
     setOrigin({
@@ -217,7 +296,7 @@ export default function HomePage() {
         resetNonce={mapResetNonce}
       />
 
-      {/* Floating left Sidebar with Hugeicons */}
+      {/* Floating left Sidebar */}
       <AppSidebar
         activeTab={activeTab}
         isPanelOpen={isPanelOpen}
@@ -246,11 +325,12 @@ export default function HomePage() {
             {activeTab === "request" && isTrackingView && displayedActiveRequest ? (
               <RequestTrackingPanel
                 request={displayedActiveRequest}
+                realStatus={activeRequest?.status}
                 onlineProviders={providers}
                 onBack={handleNewRequest}
                 onRequestUpdated={(updated) => {
                   setActiveRequest(updated);
-                  loadRequests(statusFilter);
+                  void loadAllRequests();
                 }}
                 onLocatePoint={(lngLat) =>
                   setFocusPoint({ lngLat, nonce: Date.now() })
@@ -264,34 +344,30 @@ export default function HomePage() {
                 destination={destination}
                 onOriginChange={setOrigin}
                 onDestinationChange={setDestination}
-                activeRequest={null}
                 onRequestCreated={(created) => {
                   setActiveRequest(created);
                   setIsLiveTracking(true);
                   setVisualStatusOverride(null);
                   setIsTrackingView(true);
-                  loadRequests(statusFilter);
-                }}
-                onRequestUpdated={(updated) => {
-                  setActiveRequest(updated);
-                  loadRequests(statusFilter);
+                  void loadAllRequests();
                 }}
               />
             ) : activeTab === "history" ? (
               <div className="surface-floating rounded-3xl p-5">
                 <HistoryPanel
-                  requests={requests}
-                  onRefresh={() => loadRequests(statusFilter)}
+                  requests={allRequests}
+                  onRefresh={() => void loadAllRequests()}
                   onSelectRequest={openTrackingForRequest}
                 />
               </div>
             ) : (
               <OperatorDashboard
-                requests={requests}
+                requests={allRequests}
                 selectedFilter={statusFilter}
                 isLoading={isLoadingRequests}
                 onFilterChange={setStatusFilter}
-                onRefresh={() => loadRequests(statusFilter)}
+                onRefresh={() => void loadAllRequests()}
+                onSelectRequest={openTrackingForRequest}
               />
             )}
           </motion.section>
