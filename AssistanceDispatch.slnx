@@ -7,5 +7,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/AssistanceDispatch.Domain.Tests/AssistanceDispatch.Domain.Tests.csproj" />
+    <Project Path="tests/AssistanceDispatch.Integration.Tests/AssistanceDispatch.Integration.Tests.csproj" />
   </Folder>
 </Solution>
