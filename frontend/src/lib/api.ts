@@ -13,10 +13,8 @@ export interface EstimatePricePayload {
   serviceType: ServiceType;
   originLatitude: number;
   originLongitude: number;
-  originAddress?: string | null;
   destinationLatitude?: number | null;
   destinationLongitude?: number | null;
-  destinationAddress?: string | null;
 }
 
 export interface EstimatePriceResult {
@@ -99,12 +97,14 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (init?.body !== undefined && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...init?.headers,
-    },
+    headers,
   });
 
   if (!response.ok) {
@@ -126,48 +126,69 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     return undefined as T;
   }
 
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.includes("json")) {
+    const text = await response.text();
+    if (!text) return undefined as T;
+    return JSON.parse(text) as T;
+  }
+
   return (await response.json()) as T;
 }
 
 export const dispatchApi = {
-  estimatePrice: (payload: EstimatePricePayload) =>
+  estimatePrice: (payload: EstimatePricePayload, signal?: AbortSignal) =>
     request<EstimatePriceResult>("/api/pricing/estimate", {
       method: "POST",
       body: JSON.stringify(payload),
+      signal,
     }),
 
-  createRequest: (payload: CreateRequestPayload) =>
+  createRequest: (payload: CreateRequestPayload, signal?: AbortSignal) =>
     request<CreateRequestResult>("/api/requests", {
       method: "POST",
       body: JSON.stringify(payload),
+      signal,
     }),
 
-  getRequest: (id: string) =>
-    request<AssistanceRequestDto>(`/api/requests/${id}`),
+  getRequest: (id: string, signal?: AbortSignal) =>
+    request<AssistanceRequestDto>(`/api/requests/${encodeURIComponent(id)}`, { signal }),
 
-  listRequests: (status?: AssistanceRequestStatus) =>
+  listRequests: (status?: AssistanceRequestStatus, signal?: AbortSignal) =>
     request<AssistanceRequestDto[]>(
       status ? `/api/requests?status=${encodeURIComponent(status)}` : "/api/requests",
+      { signal },
     ),
 
-  cancelRequest: (id: string, reason?: string) =>
-    request<void>(`/api/requests/${id}/cancel`, {
+  cancelRequest: (id: string, reason?: string, signal?: AbortSignal) =>
+    request<void>(`/api/requests/${encodeURIComponent(id)}/cancel`, {
       method: "POST",
       body: JSON.stringify({ reason: reason || null }),
+      signal,
     }),
 
-  reopenSearch: (id: string) =>
-    request<void>(`/api/requests/${id}/reopen-search`, {
+  reopenSearch: (id: string, signal?: AbortSignal) =>
+    request<void>(`/api/requests/${encodeURIComponent(id)}/reopen-search`, {
       method: "POST",
+      signal,
     }),
 
-  listOnlineProviders: () => request<ProviderDto[]>("/api/providers"),
+  listOnlineProviders: (signal?: AbortSignal) =>
+    request<ProviderDto[]>("/api/providers", { signal }),
 
-  getProvider: (id: string) => request<ProviderDto>(`/api/providers/${id}`),
+  getProvider: (id: string, signal?: AbortSignal) =>
+    request<ProviderDto>(`/api/providers/${encodeURIComponent(id)}`, { signal }),
 
-  checkHealth: async (): Promise<boolean> => {
+  checkHealth: async (signal?: AbortSignal): Promise<boolean> => {
     try {
-      const response = await fetch(`${API_BASE_URL}/health`, { cache: "no-store" });
+      const timeoutSignal = AbortSignal.timeout(5000);
+      const combinedSignal = signal
+        ? AbortSignal.any([signal, timeoutSignal])
+        : timeoutSignal;
+      const response = await fetch(`${API_BASE_URL}/health`, {
+        cache: "no-store",
+        signal: combinedSignal,
+      });
       return response.ok;
     } catch {
       return false;
@@ -175,11 +196,23 @@ export const dispatchApi = {
   },
 };
 
+const moneyFormatters = new Map<string, Intl.NumberFormat>();
+
 export function formatMoney(amount: number, currency = "BRL"): string {
-  return new Intl.NumberFormat("pt-BR", {
-    style: "currency",
-    currency,
-  }).format(amount);
+  const normalizedCurrency = currency.trim().toUpperCase() || "BRL";
+  let formatter = moneyFormatters.get(normalizedCurrency);
+  if (!formatter) {
+    try {
+      formatter = new Intl.NumberFormat("pt-BR", {
+        style: "currency",
+        currency: normalizedCurrency,
+      });
+      moneyFormatters.set(normalizedCurrency, formatter);
+    } catch {
+      return `${normalizedCurrency} ${amount.toFixed(2)}`;
+    }
+  }
+  return formatter.format(amount);
 }
 
 export const STATUS_LABELS: Record<AssistanceRequestStatus, string> = {
@@ -197,3 +230,7 @@ export const SERVICE_LABELS: Record<ServiceType, string> = {
   Flatbed: "Flatbed",
   Taxi: "Taxi",
 };
+
+export function isTerminalStatus(status: AssistanceRequestStatus): boolean {
+  return status === "Completed" || status === "Cancelled";
+}

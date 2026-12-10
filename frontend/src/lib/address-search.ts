@@ -85,15 +85,43 @@ function loadGoogleMapsPlaces(): Promise<boolean> {
   }
 
   googleLoadPromise = new Promise<boolean>((resolve) => {
+    const finish = (loaded: boolean) => {
+      if (!loaded) {
+        googleLoadPromise = null;
+      }
+      resolve(loaded);
+    };
+
     const existing = document.querySelector<HTMLScriptElement>(
       'script[data-google-maps-places="true"]',
     );
     if (existing) {
-      existing.addEventListener("load", () => resolve(Boolean(getGoogle()?.maps?.places)), {
-        once: true,
-      });
-      existing.addEventListener("error", () => resolve(false), { once: true });
-      return;
+      if (existing.dataset.googleMapsState === "loaded") {
+        finish(Boolean(getGoogle()?.maps?.places));
+        return;
+      }
+      if (existing.dataset.googleMapsState === "error") {
+        existing.remove();
+      } else {
+        const timer = window.setTimeout(() => finish(Boolean(getGoogle()?.maps?.places)), 8000);
+        existing.addEventListener(
+          "load",
+          () => {
+            window.clearTimeout(timer);
+            finish(Boolean(getGoogle()?.maps?.places));
+          },
+          { once: true },
+        );
+        existing.addEventListener(
+          "error",
+          () => {
+            window.clearTimeout(timer);
+            finish(false);
+          },
+          { once: true },
+        );
+        return;
+      }
     }
 
     const script = document.createElement("script");
@@ -103,8 +131,23 @@ function loadGoogleMapsPlaces(): Promise<boolean> {
     script.async = true;
     script.defer = true;
     script.dataset.googleMapsPlaces = "true";
-    script.onload = () => resolve(Boolean(getGoogle()?.maps?.places));
-    script.onerror = () => resolve(false);
+    script.dataset.googleMapsState = "loading";
+
+    const timer = window.setTimeout(() => {
+      script.dataset.googleMapsState = "error";
+      finish(false);
+    }, 8000);
+
+    script.onload = () => {
+      window.clearTimeout(timer);
+      script.dataset.googleMapsState = "loaded";
+      finish(Boolean(getGoogle()?.maps?.places));
+    };
+    script.onerror = () => {
+      window.clearTimeout(timer);
+      script.dataset.googleMapsState = "error";
+      finish(false);
+    };
     document.head.appendChild(script);
   });
 
@@ -116,15 +159,24 @@ export async function searchAddresses(
   signal?: AbortSignal,
 ): Promise<AddressSuggestion[]> {
   const trimmed = query.trim();
-  if (trimmed.length < 3) {
+  if (trimmed.length < 3 || signal?.aborted) {
     return [];
   }
 
   const googleReady = await loadGoogleMapsPlaces();
+  if (signal?.aborted) {
+    return [];
+  }
+
   if (googleReady) {
     const google = getGoogle();
     if (google?.maps?.places) {
-      return new Promise<AddressSuggestion[]>((resolve) => {
+      const googleResult = await new Promise<{ ok: boolean; items: AddressSuggestion[] }>((resolve) => {
+        if (signal?.aborted) {
+          resolve({ ok: true, items: [] });
+          return;
+        }
+
         const service = new google.maps!.places!.AutocompleteService();
         service.getPlacePredictions(
           {
@@ -133,27 +185,41 @@ export async function searchAddresses(
             language: "pt-BR",
           },
           (predictions, status) => {
+            if (status === "ZERO_RESULTS") {
+              resolve({ ok: true, items: [] });
+              return;
+            }
             if (status !== "OK" || !predictions) {
-              resolve([]);
+              // Fall back to OpenStreetMap Nominatim when Google returns REQUEST_DENIED / OVER_QUERY_LIMIT
+              resolve({ ok: false, items: [] });
               return;
             }
 
-            resolve(
-              predictions.map((p) => ({
+            resolve({
+              ok: true,
+              items: predictions.map((p) => ({
                 id: p.place_id,
                 primaryText: p.structured_formatting?.main_text ?? p.description,
                 secondaryText: p.structured_formatting?.secondary_text ?? "",
                 fullAddress: p.description,
                 source: "google",
               })),
-            );
+            });
           },
         );
       });
+
+      if (googleResult.ok) {
+        return googleResult.items;
+      }
     }
   }
 
-  // Fallback: OpenStreetMap Nominatim (Brazil) when no Google Maps key is configured
+  if (signal?.aborted) {
+    return [];
+  }
+
+  // Fallback: OpenStreetMap Nominatim (Brazil) when no Google Maps key is configured or Google fails
   const url =
     `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&countrycodes=br&limit=5&q=` +
     encodeURIComponent(trimmed);
@@ -176,21 +242,27 @@ export async function searchAddresses(
     lon: string;
   }>;
 
-  return items.map((item) => {
-    const parts = item.display_name.split(",").map((p) => p.trim());
-    const primaryText = parts.slice(0, 2).join(", ");
-    const secondaryText = parts.slice(2, 5).join(", ");
+  const parsed: AddressSuggestion[] = [];
+  for (const item of items) {
+    const latitude = Number(item.lat);
+    const longitude = Number(item.lon);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+      continue;
+    }
 
-    return {
+    const parts = item.display_name.split(",").map((p) => p.trim());
+    parsed.push({
       id: String(item.place_id),
-      primaryText,
-      secondaryText,
+      primaryText: parts.slice(0, 2).join(", "),
+      secondaryText: parts.slice(2, 5).join(", "),
       fullAddress: item.display_name,
-      latitude: Number(item.lat),
-      longitude: Number(item.lon),
+      latitude,
+      longitude,
       source: "osm",
-    };
-  });
+    });
+  }
+
+  return parsed;
 }
 
 export async function resolveAddressSuggestion(
@@ -199,7 +271,9 @@ export async function resolveAddressSuggestion(
   if (
     suggestion.source === "osm" &&
     typeof suggestion.latitude === "number" &&
-    typeof suggestion.longitude === "number"
+    typeof suggestion.longitude === "number" &&
+    Number.isFinite(suggestion.latitude) &&
+    Number.isFinite(suggestion.longitude)
   ) {
     return {
       address: suggestion.fullAddress,
@@ -231,15 +305,81 @@ export async function resolveAddressSuggestion(
   });
 }
 
-const KNOWN_LANDMARKS: Array<{ lat: number; lon: number; label: string }> = [
+export const KNOWN_LANDMARKS: Array<{ lat: number; lon: number; label: string }> = [
   { lat: -23.55052, lon: -46.633308, label: "Praca da Se, Se, Sao Paulo - SP" },
   { lat: -23.561414, lon: -46.655882, label: "Av. Paulista, 1578 - Bela Vista, Sao Paulo - SP" },
   { lat: -23.626111, lon: -46.656389, label: "Aeroporto de Congonhas, Vila Congonhas, Sao Paulo - SP" },
   { lat: -23.5673, lon: -46.6939, label: "Pinheiros, Sao Paulo - SP" },
 ];
 
+export const ORIGIN_PRESETS: SelectedAddress[] = [
+  {
+    address: KNOWN_LANDMARKS[0].label,
+    latitude: KNOWN_LANDMARKS[0].lat,
+    longitude: KNOWN_LANDMARKS[0].lon,
+  },
+  {
+    address: KNOWN_LANDMARKS[1].label,
+    latitude: KNOWN_LANDMARKS[1].lat,
+    longitude: KNOWN_LANDMARKS[1].lon,
+  },
+];
+
+export const DESTINATION_PRESETS: SelectedAddress[] = [
+  {
+    address: KNOWN_LANDMARKS[1].label,
+    latitude: KNOWN_LANDMARKS[1].lat,
+    longitude: KNOWN_LANDMARKS[1].lon,
+  },
+  {
+    address: KNOWN_LANDMARKS[2].label,
+    latitude: KNOWN_LANDMARKS[2].lat,
+    longitude: KNOWN_LANDMARKS[2].lon,
+  },
+  {
+    address: KNOWN_LANDMARKS[3].label,
+    latitude: KNOWN_LANDMARKS[3].lat,
+    longitude: KNOWN_LANDMARKS[3].lon,
+  },
+];
+
+const MAX_REVERSE_CACHE_SIZE = 200;
+const NOMINATIM_MIN_INTERVAL_MS = 1100;
+
 const reverseGeocodeCache = new Map<string, string>();
 const reverseGeocodeInFlight = new Map<string, Promise<string>>();
+let nominatimQueueTail: Promise<void> = Promise.resolve();
+let lastNominatimCallAt = 0;
+
+function setBoundedCache(key: string, value: string): void {
+  if (reverseGeocodeCache.has(key)) {
+    reverseGeocodeCache.delete(key);
+  } else if (reverseGeocodeCache.size >= MAX_REVERSE_CACHE_SIZE) {
+    const oldestKey = reverseGeocodeCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      reverseGeocodeCache.delete(oldestKey);
+    }
+  }
+  reverseGeocodeCache.set(key, value);
+}
+
+function enqueueNominatim<T>(task: () => Promise<T>): Promise<T> {
+  const run = nominatimQueueTail.then(async () => {
+    const elapsed = Date.now() - lastNominatimCallAt;
+    const waitMs = Math.max(0, NOMINATIM_MIN_INTERVAL_MS - elapsed);
+    if (waitMs > 0) {
+      await new Promise((resolve) => window.setTimeout(resolve, waitMs));
+    }
+    lastNominatimCallAt = Date.now();
+    return task();
+  });
+
+  nominatimQueueTail = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
 
 export function getKnownAddressLabel(lat: number, lon: number): string | null {
   const key = `${lat.toFixed(4)},${lon.toFixed(4)}`;
@@ -248,7 +388,7 @@ export function getKnownAddressLabel(lat: number, lon: number): string | null {
 
   for (const landmark of KNOWN_LANDMARKS) {
     if (Math.abs(landmark.lat - lat) < 0.002 && Math.abs(landmark.lon - lon) < 0.002) {
-      reverseGeocodeCache.set(key, landmark.label);
+      setBoundedCache(key, landmark.label);
       return landmark.label;
     }
   }
@@ -264,11 +404,16 @@ export async function reverseGeocodeAddress(lat: number, lon: number): Promise<s
   const pending = reverseGeocodeInFlight.get(key);
   if (pending) return pending;
 
-  const promise = (async () => {
+  const fallback = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+
+  const promise = enqueueNominatim(async () => {
     try {
       const response = await fetch(
         `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=16`,
-        { headers: { Accept: "application/json" } },
+        {
+          headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(6000),
+        },
       );
       if (response.ok) {
         const data = (await response.json()) as {
@@ -292,18 +437,18 @@ export async function reverseGeocodeAddress(lat: number, lon: number): Promise<s
           .filter(Boolean)
           .join(" - ");
 
-        const resolved = concise || data.display_name || `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
-        reverseGeocodeCache.set(key, resolved);
-        return resolved;
+        const resolved = concise || data.display_name;
+        if (resolved) {
+          setBoundedCache(key, resolved);
+          return resolved;
+        }
       }
     } catch {
-      // ignore network failures
+      // Do not cache transient network / 429 failures so future attempts can succeed
     }
 
-    const fallback = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
-    reverseGeocodeCache.set(key, fallback);
     return fallback;
-  })();
+  });
 
   reverseGeocodeInFlight.set(key, promise);
   try {
