@@ -116,11 +116,32 @@ internal static class OpenApiConfiguration
             """;
         }
 
-        if (type == typeof(AcceptRequestBody))
+        if (type == typeof(AcceptRequestBody) || type == typeof(DeclineRequestBody) || type == typeof(StartServiceBody))
         {
             return """
             {
               "providerId": "01945000-0000-7000-8000-000000000200"
+            }
+            """;
+        }
+
+        if (type == typeof(CompleteServiceBody))
+        {
+            return """
+            {
+              "providerId": "01945000-0000-7000-8000-000000000200",
+              "actualDistanceKilometers": 12.4
+            }
+            """;
+        }
+
+        if (type == typeof(CompleteServiceResult))
+        {
+            return """
+            {
+              "requestId": "01945000-0000-7000-8000-000000000100",
+              "finalAmount": 140.60,
+              "currency": "BRL"
             }
             """;
         }

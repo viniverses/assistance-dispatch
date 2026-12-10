@@ -11,6 +11,20 @@ internal sealed record AcceptRequestBody(
     [property: Description("Unique identifier of the provider accepting the request.")]
     Guid ProviderId);
 
+internal sealed record DeclineRequestBody(
+    [property: Description("Unique identifier of the provider declining the offer.")]
+    Guid ProviderId);
+
+internal sealed record StartServiceBody(
+    [property: Description("Unique identifier of the assigned provider starting the service.")]
+    Guid ProviderId);
+
+internal sealed record CompleteServiceBody(
+    [property: Description("Unique identifier of the assigned provider completing the service.")]
+    Guid ProviderId,
+    [property: Description("Actual distance traveled in kilometers used to calculate the final price.")]
+    decimal ActualDistanceKilometers);
+
 internal sealed record CancelRequestBody(
     [property: Description("Optional reason explaining why the request was cancelled.")]
     string? Reason);
@@ -132,6 +146,56 @@ internal static class AssistanceRequestEndpoints
             "Only one provider can succeed while the request is in Searching status; concurrent attempts receive 409 Conflict.")
         .Produces<AcceptAssistanceRequestResult>(StatusCodes.Status200OK)
         .Produces<AcceptAssistanceRequestResult>(StatusCodes.Status409Conflict)
+        .Produces<ProblemDetails>(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/{id:guid}/decline", async (
+            [Description("Unique identifier of the assistance request.")] Guid id,
+            DeclineRequestBody body,
+            DeclineOfferUseCase useCase,
+            CancellationToken ct) =>
+        {
+            await useCase.ExecuteAsync(new DeclineOfferCommand(id, body.ProviderId), ct);
+            return Results.NoContent();
+        })
+        .WithName("DeclineAssistanceRequestOffer")
+        .WithSummary("Decline a dispatch offer")
+        .WithDescription(
+            "Explicitly declines an offer for the given provider while keeping the request available to other eligible providers in the current round.")
+        .Produces(StatusCodes.Status204NoContent)
+        .Produces<ProblemDetails>(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/{id:guid}/start", async (
+            [Description("Unique identifier of the assistance request.")] Guid id,
+            StartServiceBody body,
+            StartServiceUseCase useCase,
+            CancellationToken ct) =>
+        {
+            await useCase.ExecuteAsync(new StartServiceCommand(id, body.ProviderId), ct);
+            return Results.NoContent();
+        })
+        .WithName("StartAssistanceService")
+        .WithSummary("Start service execution")
+        .WithDescription(
+            "Transitions an Accepted request to InProgress when the assigned provider arrives on site, cancelling the arrival timeout.")
+        .Produces(StatusCodes.Status204NoContent)
+        .Produces<ProblemDetails>(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/{id:guid}/complete", async (
+            [Description("Unique identifier of the assistance request.")] Guid id,
+            CompleteServiceBody body,
+            CompleteServiceUseCase useCase,
+            CancellationToken ct) =>
+        {
+            var result = await useCase.ExecuteAsync(
+                new CompleteServiceCommand(id, body.ProviderId, body.ActualDistanceKilometers),
+                ct);
+            return Results.Ok(result);
+        })
+        .WithName("CompleteAssistanceService")
+        .WithSummary("Complete service execution and calculate final price")
+        .WithDescription(
+            "Transitions an InProgress request to Completed, computes the final price from actual distance, and releases the provider.")
+        .Produces<CompleteServiceResult>(StatusCodes.Status200OK)
         .Produces<ProblemDetails>(StatusCodes.Status422UnprocessableEntity);
 
         group.MapPost("/{id:guid}/cancel", async (

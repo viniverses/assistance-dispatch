@@ -1,4 +1,5 @@
 using AssistanceDispatch.Application.Interfaces;
+using AssistanceDispatch.Application.Messaging;
 using AssistanceDispatch.Domain.Exceptions;
 
 namespace AssistanceDispatch.Application.UseCases.Requests;
@@ -10,6 +11,7 @@ public sealed record AcceptAssistanceRequestResult(bool Accepted, string Message
 public sealed class AcceptAssistanceRequestUseCase(
     IAssistanceRequestRepository requestRepository,
     IProviderRepository providerRepository,
+    IEventPublisher eventPublisher,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider)
 {
@@ -25,10 +27,11 @@ public sealed class AcceptAssistanceRequestUseCase(
             throw new DomainException("Provider already has an active request.");
         }
 
+        var now = timeProvider.GetUtcNow();
         var accepted = await requestRepository.TryAcceptAtomicallyAsync(
             command.RequestId,
             command.ProviderId,
-            timeProvider.GetUtcNow(),
+            now,
             ct);
 
         if (!accepted)
@@ -37,6 +40,11 @@ public sealed class AcceptAssistanceRequestUseCase(
         }
 
         provider.AssignRequest(command.RequestId);
+
+        await eventPublisher.PublishAsync(
+            new AssistanceRequestAcceptedEvent(command.RequestId, command.ProviderId, now),
+            ct);
+
         await unitOfWork.SaveChangesAsync(ct);
 
         return new AcceptAssistanceRequestResult(true, "Request accepted successfully.");

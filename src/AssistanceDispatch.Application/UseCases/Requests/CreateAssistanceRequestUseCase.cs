@@ -1,4 +1,5 @@
 using AssistanceDispatch.Application.Interfaces;
+using AssistanceDispatch.Application.Messaging;
 using AssistanceDispatch.Application.UseCases.Pricing;
 using AssistanceDispatch.Domain.Entities;
 using AssistanceDispatch.Domain.Enums;
@@ -26,6 +27,7 @@ public sealed record CreateAssistanceRequestResult(
 public sealed class CreateAssistanceRequestUseCase(
     EstimatePriceUseCase estimatePriceUseCase,
     IAssistanceRequestRepository requestRepository,
+    IEventPublisher eventPublisher,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider)
 {
@@ -53,6 +55,7 @@ public sealed class CreateAssistanceRequestUseCase(
             : null;
 
         var estimatedPrice = Money.From(estimate.EstimatedAmount, estimate.Currency);
+        var now = timeProvider.GetUtcNow();
 
         var request = AssistanceRequest.Create(
             command.InsuredId,
@@ -61,11 +64,20 @@ public sealed class CreateAssistanceRequestUseCase(
             destination,
             vehicle,
             estimatedPrice,
-            timeProvider.GetUtcNow());
+            now);
 
         request.Confirm();
 
         await requestRepository.AddAsync(request, ct);
+        await eventPublisher.PublishAsync(
+            new AssistanceRequestCreatedEvent(
+                request.Id,
+                request.ServiceType,
+                request.Origin.Latitude,
+                request.Origin.Longitude,
+                now),
+            ct);
+
         await unitOfWork.SaveChangesAsync(ct);
 
         return new CreateAssistanceRequestResult(

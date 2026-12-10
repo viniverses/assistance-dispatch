@@ -1,4 +1,5 @@
 using AssistanceDispatch.Application.Interfaces;
+using AssistanceDispatch.Application.Messaging;
 using AssistanceDispatch.Domain.Exceptions;
 
 namespace AssistanceDispatch.Application.UseCases.Requests;
@@ -8,6 +9,7 @@ public sealed record CancelAssistanceRequestCommand(Guid RequestId, string? Reas
 public sealed class CancelAssistanceRequestUseCase(
     IAssistanceRequestRepository requestRepository,
     IProviderRepository providerRepository,
+    IEventPublisher eventPublisher,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider)
 {
@@ -17,14 +19,19 @@ public sealed class CancelAssistanceRequestUseCase(
             ?? throw new DomainException($"Assistance request {command.RequestId} was not found.");
 
         var assignedProviderId = request.AcceptedProviderId;
+        var now = timeProvider.GetUtcNow();
 
-        request.Cancel(timeProvider.GetUtcNow(), command.Reason);
+        request.Cancel(now, command.Reason);
 
         if (assignedProviderId.HasValue)
         {
             var provider = await providerRepository.GetByIdAsync(assignedProviderId.Value, ct);
             provider?.ReleaseRequest();
         }
+
+        await eventPublisher.PublishAsync(
+            new AssistanceRequestCancelledEvent(request.Id, request.CancellationReason, now),
+            ct);
 
         await unitOfWork.SaveChangesAsync(ct);
     }
