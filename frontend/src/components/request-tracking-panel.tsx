@@ -15,7 +15,6 @@ import {
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
-import { getKnownAddressLabel } from "@/lib/address-search";
 import {
   ApiError,
   dispatchApi,
@@ -26,6 +25,14 @@ import {
   type AssistanceRequestStatus,
   type ProviderDto,
 } from "@/lib/api";
+import {
+  formatClockTime,
+  formatRequestDestination,
+  formatRequestOrigin,
+} from "@/lib/format";
+import { haversineKm } from "@/lib/routing";
+import { useResolvedProvider } from "@/lib/use-resolved-provider";
+import { RouteEndpoints } from "./route-endpoints";
 import { StatusBadge } from "./status-badge";
 
 const LIFECYCLE_STEPS = ["Searching", "Accepted", "InProgress", "Completed"] as const;
@@ -37,30 +44,6 @@ interface RequestTrackingPanelProps {
   onBack: () => void;
   onRequestUpdated: (updated: AssistanceRequestDto) => void;
   onLocatePoint: (lngLat: [number, number]) => void;
-}
-
-function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-  const a = Math.min(
-    1,
-    Math.max(
-      0,
-      Math.sin(dLat / 2) ** 2 +
-        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2,
-    ),
-  );
-  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-function formatTime(iso?: string | null): string | null {
-  if (!iso) return null;
-  return new Date(iso).toLocaleTimeString("en-US", {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
 }
 
 function getInitials(name: string): string {
@@ -84,7 +67,6 @@ export function RequestTrackingPanel({
   onRequestUpdated,
   onLocatePoint,
 }: RequestTrackingPanelProps) {
-  const [fetchedProvider, setFetchedProvider] = useState<ProviderDto | null>(null);
   const [copiedPhone, setCopiedPhone] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [isReopening, setIsReopening] = useState(false);
@@ -98,36 +80,7 @@ export function RequestTrackingPanel({
     };
   }, []);
 
-  // Prefer live polling data from onlineProviders; fall back to direct fetch only if IDs match
-  const matchingFetchedProvider =
-    fetchedProvider && fetchedProvider.id === request.acceptedProviderId
-      ? fetchedProvider
-      : null;
-
-  const liveProvider =
-    onlineProviders.find((p) => p.id === request.acceptedProviderId) ??
-    matchingFetchedProvider;
-
-  useEffect(() => {
-    const providerId = request.acceptedProviderId;
-    if (!providerId) {
-      return;
-    }
-
-    const controller = new AbortController();
-    dispatchApi
-      .getProvider(providerId, controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) {
-          setFetchedProvider(data);
-        }
-      })
-      .catch(() => {});
-
-    return () => {
-      controller.abort();
-    };
-  }, [request.acceptedProviderId]);
+  const liveProvider = useResolvedProvider(request.acceptedProviderId, onlineProviders);
 
   const effectiveBackendStatus = realStatus ?? request.status;
   const canCancel =
@@ -140,17 +93,8 @@ export function RequestTrackingPanel({
     request.status as (typeof LIFECYCLE_STEPS)[number],
   );
 
-  const originLabel =
-    request.originAddress ??
-    getKnownAddressLabel(request.originLatitude, request.originLongitude) ??
-    `${request.originLatitude.toFixed(4)}, ${request.originLongitude.toFixed(4)}`;
-
-  const destinationLabel =
-    request.destinationAddress ??
-    (request.destinationLatitude != null && request.destinationLongitude != null
-      ? getKnownAddressLabel(request.destinationLatitude, request.destinationLongitude) ??
-        `${request.destinationLatitude.toFixed(4)}, ${request.destinationLongitude.toFixed(4)}`
-      : "On-site assistance");
+  const originLabel = formatRequestOrigin(request);
+  const destinationLabel = formatRequestDestination(request);
 
   const providerPhone = liveProvider
     ? liveProvider.phoneNumber || formatFallbackPhone(liveProvider.id)
@@ -276,20 +220,20 @@ export function RequestTrackingPanel({
   const ServiceIcon = request.serviceType === "Taxi" ? Car : Truck;
 
   const timelineItems = [
-    { label: "Requested", time: formatTime(request.createdAt), done: true },
+    { label: "Requested", time: formatClockTime(request.createdAt), done: true },
     {
       label: "Accepted",
-      time: formatTime(request.acceptedAt),
+      time: formatClockTime(request.acceptedAt),
       done: Boolean(request.acceptedAt),
     },
     {
       label: "In Progress",
-      time: formatTime(request.startedAt),
+      time: formatClockTime(request.startedAt),
       done: Boolean(request.startedAt),
     },
     {
       label: "Completed",
-      time: formatTime(request.completedAt),
+      time: formatClockTime(request.completedAt),
       done: Boolean(request.completedAt),
     },
   ];
@@ -464,21 +408,11 @@ export function RequestTrackingPanel({
             )}
           </div>
 
-          <div className="flex items-stretch gap-3 border-t border-zinc-100 pt-3">
-            <div className="flex flex-col items-center py-1" aria-hidden="true">
-              <span className="h-2.5 w-2.5 rounded-full border-2 border-zinc-900 bg-white" />
-              <span className="my-1 w-px flex-1 bg-zinc-300" />
-              <span className="h-2.5 w-2.5 rounded-full bg-zinc-950" />
-            </div>
-            <div className="min-w-0 flex-1 space-y-2.5 text-xs">
-              <p className="truncate text-zinc-600" title={originLabel}>
-                {originLabel}
-              </p>
-              <p className="truncate font-medium text-zinc-950" title={destinationLabel}>
-                {destinationLabel}
-              </p>
-            </div>
-          </div>
+          <RouteEndpoints
+            originText={originLabel}
+            destinationText={destinationLabel}
+            className="border-t border-zinc-100 pt-3"
+          />
         </div>
 
         {/* Timestamps & Fare */}

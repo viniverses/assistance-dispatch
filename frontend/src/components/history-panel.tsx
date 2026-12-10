@@ -25,6 +25,13 @@ import {
   type AssistanceRequestDto,
   type ServiceType,
 } from "@/lib/api";
+import {
+  formatBookingDate,
+  formatRequestDestination,
+  formatRequestOrigin,
+  formatShortTime,
+} from "@/lib/format";
+import { RouteEndpoints } from "./route-endpoints";
 
 interface HistoryPanelProps {
   requests: AssistanceRequestDto[];
@@ -105,29 +112,6 @@ export function HistoryPanel({
       cancelled = true;
     };
   }, [requests]);
-
-  function formatOrigin(req: AssistanceRequestDto): string {
-    if (req.originAddress) return req.originAddress;
-    const key = `${req.originLatitude.toFixed(4)},${req.originLongitude.toFixed(4)}`;
-    return (
-      getKnownAddressLabel(req.originLatitude, req.originLongitude) ??
-      resolvedAddresses[key] ??
-      `${req.originLatitude.toFixed(4)}, ${req.originLongitude.toFixed(4)}`
-    );
-  }
-
-  function formatDestination(req: AssistanceRequestDto): string {
-    if (req.destinationAddress) return req.destinationAddress;
-    if (req.destinationLatitude == null || req.destinationLongitude == null) {
-      return "On-site assistance (no destination)";
-    }
-    const key = `${req.destinationLatitude.toFixed(4)},${req.destinationLongitude.toFixed(4)}`;
-    return (
-      getKnownAddressLabel(req.destinationLatitude, req.destinationLongitude) ??
-      resolvedAddresses[key] ??
-      `${req.destinationLatitude.toFixed(4)}, ${req.destinationLongitude.toFixed(4)}`
-    );
-  }
 
   const upcomingRequests = requests.filter(
     (r) =>
@@ -229,18 +213,14 @@ export function HistoryPanel({
         <div className="scroll-contain -mx-1.5 max-h-[calc(100vh-220px)] space-y-3.5 overflow-y-auto px-1.5 pt-1 pb-2">
           {visible.map((req, index) => {
             const Icon = req.serviceType === "Taxi" ? Car : Truck;
-            const createdDate = new Date(req.createdAt);
-            const dateStr = createdDate.toLocaleDateString("en-US", {
-              month: "short",
-              day: "2-digit",
-              year: "numeric",
-            });
-            const timeStr = createdDate.toLocaleTimeString("en-US", {
-              hour: "2-digit",
-              minute: "2-digit",
-            });
-            const originText = formatOrigin(req);
-            const destinationText = formatDestination(req);
+            const dateStr = formatBookingDate(req.createdAt);
+            const timeStr = formatShortTime(req.createdAt);
+            const originText = formatRequestOrigin(req, resolvedAddresses);
+            const destinationText = formatRequestDestination(
+              req,
+              resolvedAddresses,
+              "On-site assistance (no destination)",
+            );
 
             return (
               <motion.article
@@ -292,24 +272,10 @@ export function HistoryPanel({
 
                 {/* Vertical route connector (○ ── ●) */}
                 <div className="border-y border-zinc-100 py-3.5">
-                  <div className="flex items-stretch gap-3">
-                    <div className="flex flex-col items-center py-1" aria-hidden="true">
-                      <span className="h-2.5 w-2.5 rounded-full border-2 border-zinc-900 bg-white" />
-                      <span className="my-1 w-px flex-1 bg-zinc-300" />
-                      <span className="h-2.5 w-2.5 rounded-full bg-zinc-950" />
-                    </div>
-                    <div className="min-w-0 flex-1 space-y-2.5 text-xs">
-                      <p className="truncate font-normal text-zinc-600" title={originText}>
-                        {originText}
-                      </p>
-                      <p
-                        className="truncate font-medium text-zinc-900"
-                        title={destinationText}
-                      >
-                        {destinationText}
-                      </p>
-                    </div>
-                  </div>
+                  <RouteEndpoints
+                    originText={originText}
+                    destinationText={destinationText}
+                  />
                 </div>
 
                 {/* Date & Time row */}

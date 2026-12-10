@@ -20,6 +20,7 @@ import {
   type AssistanceRequestDto,
   type AssistanceRequestStatus,
 } from "@/lib/api";
+import { formatShortTime } from "@/lib/format";
 import { StatusBadge } from "./status-badge";
 
 export type OperatorFilter = AssistanceRequestStatus | "All" | "ActiveJobs";
@@ -339,10 +340,7 @@ export function OperatorDashboard({
                           #{req.id.slice(0, 8)}
                         </div>
                         <div className="mt-0.5 text-[11px] tabular-nums text-zinc-400">
-                          {new Date(req.createdAt).toLocaleTimeString("en-US", {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
+                          {formatShortTime(req.createdAt)}
                         </div>
                       </td>
                       <td className="px-4 py-3.5">
