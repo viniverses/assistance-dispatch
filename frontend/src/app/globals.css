@@ -102,14 +102,6 @@
 }
 
 /* Layered elevation shadows + transparent border for forced-colors mode (better-ui) */
-.app-canvas {
-  background:
-    radial-gradient(900px 520px at 8% -5%, oklch(0.86 0.11 285 / 0.45), transparent 65%),
-    radial-gradient(760px 480px at 94% 6%, oklch(0.88 0.09 235 / 0.42), transparent 60%),
-    radial-gradient(640px 420px at 55% 105%, oklch(0.88 0.1 320 / 0.32), transparent 62%),
-    #eef0f8;
-}
-
 .surface-card {
   background-color: oklch(1 0 0 / 0.92);
   backdrop-filter: blur(16px);
@@ -140,12 +132,6 @@
   backdrop-filter: blur(16px);
   border: 1px solid transparent;
   box-shadow: var(--shadow-elevated);
-}
-
-.surface-inset {
-  background-color: oklch(0.955 0.015 275 / 0.78);
-  border: 1px solid transparent;
-  box-shadow: inset 0 0 0 1px oklch(0.45 0.12 275 / 0.08);
 }
 
 /* Signature subtle iridescent bottom tint (restrained, no neon slop) */

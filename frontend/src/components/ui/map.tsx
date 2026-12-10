@@ -2,7 +2,6 @@
 
 import type * as MapLibreGL from "maplibre-gl";
 import type { PopupOptions, MarkerOptions } from "maplibre-gl";
-import "maplibre-gl/dist/maplibre-gl.css";
 import type * as GeoJSON from "geojson";
 import {
   createContext,
@@ -28,14 +27,6 @@ let maplibrePromise: Promise<MapLibreModule> | null = null;
 
 function loadMapLibre() {
   maplibrePromise ??= import("maplibre-gl")
-    .then((lib) => {
-      if (!lib.getWorkerUrl()) {
-        lib.setWorkerUrl(
-          `https://unpkg.com/maplibre-gl@${lib.getVersion()}/dist/maplibre-gl-worker.mjs`,
-        );
-      }
-      return lib;
-    })
     .catch((error) => {
       maplibrePromise = null;
       throw error;
@@ -134,12 +125,18 @@ function getSystemTheme(): Theme {
 }
 
 function useResolvedTheme(themeProp?: "light" | "dark"): Theme {
-  const [detectedTheme, setDetectedTheme] = useState<Theme>(
-    () => getDocumentTheme() ?? getSystemTheme(),
-  );
+  // Always start with "light" so SSR and initial client render match (avoiding hydration mismatch).
+  const [detectedTheme, setDetectedTheme] = useState<Theme>("light");
 
   useEffect(() => {
     if (themeProp) return; // Skip detection if theme is provided via prop
+
+    const syncTheme = () => {
+      const resolved = getDocumentTheme() ?? getSystemTheme();
+      setDetectedTheme((prev) => (prev === resolved ? prev : resolved));
+    };
+
+    const rafId = window.requestAnimationFrame(syncTheme);
 
     // Watch for document theme changes (e.g., next-themes toggling the class
     // or the data-theme attribute).
@@ -165,6 +162,7 @@ function useResolvedTheme(themeProp?: "light" | "dark"): Theme {
     mediaQuery.addEventListener("change", handleSystemChange);
 
     return () => {
+      window.cancelAnimationFrame(rafId);
       observer.disconnect();
       mediaQuery.removeEventListener("change", handleSystemChange);
     };
@@ -295,7 +293,6 @@ const Map = forwardRef<MapRef, MapProps>(function Map(
   const [mapInstance, setMapInstance] = useState<MapLibreGL.Map | null>(null);
   const [isLoaded, setIsLoaded] = useState(false);
   const [isStyleLoaded, setIsStyleLoaded] = useState(false);
-  const [pendingStyle, setPendingStyle] = useState<MapStyleOption | null>(null);
   const currentStyleRef = useRef<MapStyleOption | null>(null);
   const styleSwapInFlightRef = useRef(false);
   const internalUpdateRef = useRef(false);
@@ -304,7 +301,9 @@ const Map = forwardRef<MapRef, MapProps>(function Map(
   const isControlled = viewport !== undefined && onViewportChange !== undefined;
 
   const onViewportChangeRef = useRef(onViewportChange);
-  onViewportChangeRef.current = onViewportChange;
+  useEffect(() => {
+    onViewportChangeRef.current = onViewportChange;
+  }, [onViewportChange]);
 
   const stableStyles = useStableValue(styles);
   const isGlobe = projection?.type === "globe";
@@ -326,7 +325,9 @@ const Map = forwardRef<MapRef, MapProps>(function Map(
   }, [stableStyles, blank, isGlobe]);
 
   const initOptionsRef = useRef({ props, viewport, resolvedTheme, mapStyles });
-  initOptionsRef.current = { props, viewport, resolvedTheme, mapStyles };
+  useEffect(() => {
+    initOptionsRef.current = { props, viewport, resolvedTheme, mapStyles };
+  }, [props, viewport, resolvedTheme, mapStyles]);
 
   // Expose the map instance to the parent component
   useImperativeHandle(ref, () => mapInstance as MapLibreGL.Map, [mapInstance]);
@@ -423,8 +424,7 @@ const Map = forwardRef<MapRef, MapProps>(function Map(
     internalUpdateRef.current = false;
   }, [mapInstance, isControlled, viewport]);
 
-  // Handle style change: close the gate (so layer children tear down and
-  // re-add on the incoming style) - the swap itself is staged to the effect below.
+  // Handle style change: close the gate so layer children tear down and re-add on the incoming style.
   useEffect(() => {
     if (!mapInstance || !resolvedTheme) return;
 
@@ -434,19 +434,15 @@ const Map = forwardRef<MapRef, MapProps>(function Map(
     if (currentStyleRef.current === newStyle) return;
 
     currentStyleRef.current = newStyle;
-    setIsStyleLoaded(false);
-    setPendingStyle(newStyle);
-  }, [mapInstance, resolvedTheme, mapStyles]);
-
-  useEffect(() => {
-    if (!mapInstance || !pendingStyle) return;
-
-    setPendingStyle(null);
     styleSwapInFlightRef.current = true;
-    // Full reload (no diff) so `style.load` fires deterministically. A
-    // successful diff would never fire it, leaving isStyleLoaded stuck false.
-    mapInstance.setStyle(pendingStyle, { diff: false });
-  }, [mapInstance, pendingStyle]);
+    const rafId = window.requestAnimationFrame(() => {
+      setIsStyleLoaded(false);
+      // Full reload (no diff) so `style.load` fires deterministically.
+      mapInstance.setStyle(newStyle, { diff: false });
+    });
+
+    return () => window.cancelAnimationFrame(rafId);
+  }, [mapInstance, resolvedTheme, mapStyles]);
 
   // Sync projection when the prop changes after mount.
   useEffect(() => {
@@ -539,57 +535,64 @@ function MapMarker({
     onDrag,
     onDragEnd,
   });
-  callbacksRef.current = {
-    onClick,
-    onMouseEnter,
-    onMouseLeave,
-    onDragStart,
-    onDrag,
-    onDragEnd,
-  };
+  useEffect(() => {
+    callbacksRef.current = {
+      onClick,
+      onMouseEnter,
+      onMouseLeave,
+      onDragStart,
+      onDrag,
+      onDragEnd,
+    };
+  }, [onClick, onMouseEnter, onMouseLeave, onDragStart, onDrag, onDragEnd]);
 
   const marker = useMemo(() => {
-    const markerInstance = new Marker({
+    return new Marker({
       ...markerOptions,
       element: document.createElement("div"),
       draggable,
     }).setLngLat([longitude, latitude]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
+  useEffect(() => {
+    const element = marker.getElement();
     const handleClick = (e: MouseEvent) => callbacksRef.current.onClick?.(e);
     const handleMouseEnter = (e: MouseEvent) =>
       callbacksRef.current.onMouseEnter?.(e);
     const handleMouseLeave = (e: MouseEvent) =>
       callbacksRef.current.onMouseLeave?.(e);
 
-    markerInstance.getElement()?.addEventListener("click", handleClick);
-    markerInstance
-      .getElement()
-      ?.addEventListener("mouseenter", handleMouseEnter);
-    markerInstance
-      .getElement()
-      ?.addEventListener("mouseleave", handleMouseLeave);
+    element?.addEventListener("click", handleClick);
+    element?.addEventListener("mouseenter", handleMouseEnter);
+    element?.addEventListener("mouseleave", handleMouseLeave);
 
     const handleDragStart = () => {
-      const lngLat = markerInstance.getLngLat();
+      const lngLat = marker.getLngLat();
       callbacksRef.current.onDragStart?.({ lng: lngLat.lng, lat: lngLat.lat });
     };
     const handleDrag = () => {
-      const lngLat = markerInstance.getLngLat();
+      const lngLat = marker.getLngLat();
       callbacksRef.current.onDrag?.({ lng: lngLat.lng, lat: lngLat.lat });
     };
     const handleDragEnd = () => {
-      const lngLat = markerInstance.getLngLat();
+      const lngLat = marker.getLngLat();
       callbacksRef.current.onDragEnd?.({ lng: lngLat.lng, lat: lngLat.lat });
     };
 
-    markerInstance.on("dragstart", handleDragStart);
-    markerInstance.on("drag", handleDrag);
-    markerInstance.on("dragend", handleDragEnd);
+    marker.on("dragstart", handleDragStart);
+    marker.on("drag", handleDrag);
+    marker.on("dragend", handleDragEnd);
 
-    return markerInstance;
-
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    return () => {
+      element?.removeEventListener("click", handleClick);
+      element?.removeEventListener("mouseenter", handleMouseEnter);
+      element?.removeEventListener("mouseleave", handleMouseLeave);
+      marker.off("dragstart", handleDragStart);
+      marker.off("drag", handleDrag);
+      marker.off("dragend", handleDragEnd);
+    };
+  }, [marker]);
 
   useEffect(() => {
     if (!map) return;
@@ -951,11 +954,20 @@ function MapControls({
     map?.resetNorthPitch({ duration: 300 });
   }, [map]);
 
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   const handleLocate = useCallback(() => {
     if (!("geolocation" in navigator)) return;
     setWaitingForLocation(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        if (!isMountedRef.current) return;
         const coords = {
           longitude: pos.coords.longitude,
           latitude: pos.coords.latitude,
@@ -970,7 +982,9 @@ function MapControls({
       },
       (error) => {
         console.error("Error getting location:", error);
-        setWaitingForLocation(false);
+        if (isMountedRef.current) {
+          setWaitingForLocation(false);
+        }
       },
       // Without a timeout the spec default is Infinity: a dismissed permission
       // prompt would leave the button disabled forever.
@@ -982,9 +996,9 @@ function MapControls({
     const container = map?.getContainer();
     if (!container) return;
     if (document.fullscreenElement) {
-      document.exitFullscreen();
+      void document.exitFullscreen().catch(() => {});
     } else {
-      container.requestFullscreen();
+      void container.requestFullscreen().catch(() => {});
     }
   }, [map]);
 
@@ -1106,7 +1120,9 @@ function MapPopup({
   const { map } = useMap();
   const { Popup } = useMapLib();
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
   const container = useMemo(() => document.createElement("div"), []);
   const { offset, maxWidth } = popupOptions;
 
@@ -1468,9 +1484,13 @@ function MapRoute({
 
     // Children add their layers once this is set, which keeps them above the
     // base line: child effects would otherwise run before this one.
-    setReady(true);
+    let disposed = false;
+    queueMicrotask(() => {
+      if (!disposed) setReady(true);
+    });
 
     return () => {
+      disposed = true;
       setReady(false);
       try {
         if (map.getLayer(layerId)) map.removeLayer(layerId);
@@ -1480,7 +1500,7 @@ function MapRoute({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLoaded, map]);
+  }, [isLoaded, map, sourceId, layerId, beforeId]);
 
   // When coordinates change, update the source data
   useEffect(() => {
@@ -1899,7 +1919,9 @@ function MapGeoJSON<
     [defaults.line, linePaint],
   );
   const latestRef = useRef({ onClick, onHover });
-  latestRef.current = { onClick, onHover };
+  useEffect(() => {
+    latestRef.current = { onClick, onHover };
+  }, [onClick, onHover]);
 
   // Add source on mount.
   useEffect(() => {
@@ -1947,7 +1969,7 @@ function MapGeoJSON<
           source: sourceId,
           paint: mergedFillPaint,
         },
-        beforeId,
+        resolveBeforeId(map, beforeId),
       );
     } else if (!showFill && map.getLayer(fillLayerId)) {
       map.removeLayer(fillLayerId);
@@ -1961,7 +1983,7 @@ function MapGeoJSON<
           source: sourceId,
           paint: mergedLinePaint,
         },
-        beforeId,
+        resolveBeforeId(map, beforeId),
       );
     } else if (!showLine && map.getLayer(lineLayerId)) {
       map.removeLayer(lineLayerId);
@@ -2250,7 +2272,9 @@ function MapArc<T extends MapArcDatum = MapArcDatum>({
   );
 
   const latestRef = useRef({ data, onClick, onHover });
-  latestRef.current = { data, onClick, onHover };
+  useEffect(() => {
+    latestRef.current = { data, onClick, onHover };
+  }, [data, onClick, onHover]);
 
   // Add source and layers on mount.
   useEffect(() => {
@@ -2261,6 +2285,8 @@ function MapArc<T extends MapArcDatum = MapArcDatum>({
       data: geoJSON,
       promoteId: "id",
     });
+
+    const resolvedBefore = resolveBeforeId(map, beforeId);
 
     map.addLayer(
       {
@@ -2274,7 +2300,7 @@ function MapArc<T extends MapArcDatum = MapArcDatum>({
           "line-opacity": 1,
         },
       },
-      beforeId,
+      resolvedBefore,
     );
 
     map.addLayer(
@@ -2285,7 +2311,7 @@ function MapArc<T extends MapArcDatum = MapArcDatum>({
         layout: mergedLayout,
         paint: mergedPaint,
       },
-      beforeId,
+      resolvedBefore,
     );
 
     return () => {
@@ -2621,6 +2647,7 @@ function MapClusterLayer<
     if (!isLoaded || !map) return;
 
     // Cluster click handler - zoom into cluster
+    let disposed = false;
     const handleClusterClick = async (
       e: MapLibreGL.MapMouseEvent & {
         features?: MapLibreGL.MapGeoJSONFeature[];
@@ -2643,12 +2670,19 @@ function MapClusterLayer<
         onClusterClick(clusterId, coordinates, pointCount);
       } else {
         // Default behavior: zoom to cluster expansion zoom
-        const source = map.getSource(sourceId) as MapLibreGL.GeoJSONSource;
-        const zoom = await source.getClusterExpansionZoom(clusterId);
-        map.easeTo({
-          center: coordinates,
-          zoom,
-        });
+        try {
+          const source = map.getSource(sourceId) as MapLibreGL.GeoJSONSource | undefined;
+          if (!source) return;
+          const zoom = await source.getClusterExpansionZoom(clusterId);
+          if (!disposed) {
+            map.easeTo({
+              center: coordinates,
+              zoom,
+            });
+          }
+        } catch {
+          // source may have been removed mid-flight
+        }
       }
     };
 
@@ -2700,6 +2734,7 @@ function MapClusterLayer<
     map.on("mouseleave", unclusteredLayerId, handleMouseLeavePoint);
 
     return () => {
+      disposed = true;
       map.off("click", clusterLayerId, handleClusterClick);
       map.off("click", unclusteredLayerId, handlePointClick);
       map.off("mouseenter", clusterLayerId, handleMouseEnterCluster);
