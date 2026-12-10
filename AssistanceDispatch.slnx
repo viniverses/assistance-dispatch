@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/apps/">
+    <Project Path="apps/ProviderSimulator/ProviderSimulator.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/AssistanceDispatch.Api/AssistanceDispatch.Api.csproj" />
     <Project Path="src/AssistanceDispatch.Application/AssistanceDispatch.Application.csproj" />
