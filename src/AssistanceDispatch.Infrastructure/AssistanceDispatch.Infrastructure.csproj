@@ -8,6 +8,8 @@
     <PackageReference Include="MassTransit" Version="8.*" />
     <PackageReference Include="MassTransit.EntityFrameworkCore" Version="8.*" />
     <PackageReference Include="MassTransit.RabbitMQ" Version="8.*" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.*" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL.NetTopologySuite" Version="10.0.*" />
   </ItemGroup>
 
   <PropertyGroup>
