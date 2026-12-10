@@ -530,14 +530,14 @@ export function DispatchMap({
   const approachProgress = useAnimatedProgress({
     active: isAccepted && hasTrackedApproach,
     completed: (isInProgress || isCompleted) && hasTrackedApproach,
-    durationMs: 6000,
+    durationMs: 7000,
     reducedMotion: shouldReduceMotion,
     resetKey: approachRouteKey,
   });
 
   const hasReachedOrigin = hasTrackedApproach && approachProgress >= 0.99;
 
-  // Hold at pick-up origin for 5s after the provider arrives before starting Phase 2
+  // Hold at pick-up origin for 3s after the provider arrives before starting Phase 2
   useEffect(() => {
     if (!approachRouteKey || !isLiveTracking || !hasTrackedApproach) {
       return;
@@ -559,7 +559,7 @@ export function DispatchMap({
     }
 
     const elapsedMs = performance.now() - originArrivedAtRef.current.at;
-    const remainingHoldMs = Math.max(0, 5000 - elapsedMs);
+    const remainingHoldMs = Math.max(0, 3000 - elapsedMs);
     const timerId = window.setTimeout(() => {
       setOriginHoldReadyKey(approachRouteKey);
     }, remainingHoldMs);
@@ -587,7 +587,7 @@ export function DispatchMap({
   const rawTripProgress = useAnimatedProgress({
     active: isInProgress && isApproachFinished && hasMainRoute,
     completed: isCompleted && isApproachFinished && hasMainRoute,
-    durationMs: 10000,
+    durationMs: 12000,
     reducedMotion: shouldReduceMotion,
     resetKey: activeRequestId,
   });
@@ -600,7 +600,7 @@ export function DispatchMap({
       ? (isInProgress || isCompleted) && (tripProgress ?? 0) >= 0.99
       : isInProgress || isCompleted);
 
-  // Hold Completed visual state for 5s after the vehicle arrives at the destination
+  // Hold Completed visual state for 3s after the vehicle arrives at the destination
   useEffect(() => {
     if (!activeRequestId || !isLiveTracking) {
       return;
@@ -622,7 +622,7 @@ export function DispatchMap({
     }
 
     const elapsedMs = performance.now() - arrivedAtRef.current.at;
-    const remainingHoldMs = Math.max(0, 5000 - elapsedMs);
+    const remainingHoldMs = Math.max(0, 3000 - elapsedMs);
     const timerId = window.setTimeout(() => {
       setCompletionReadyId(activeRequestId);
     }, remainingHoldMs);
