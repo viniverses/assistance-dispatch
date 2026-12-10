@@ -18,6 +18,16 @@ internal sealed class ProviderRepository(AppDbContext dbContext) : IProviderRepo
         return await dbContext.Providers.FirstOrDefaultAsync(p => p.Id == id, ct);
     }
 
+    public async Task<IReadOnlyList<Provider>> ListOnlineWithLocationAsync(
+        DateTimeOffset locationUpdatedAfter,
+        CancellationToken ct = default)
+    {
+        return await dbContext.Providers
+            .AsNoTracking()
+            .Where(p => p.IsAvailable && p.LastLocation != null && p.LocationUpdatedAt >= locationUpdatedAfter)
+            .ToListAsync(ct);
+    }
+
     public async Task<bool> TryAssignRequestAtomicallyAsync(
         Guid providerId,
         Guid requestId,

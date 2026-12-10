@@ -58,6 +58,20 @@ internal static class ProviderEndpoints
         .Produces<RegisterProviderResult>(StatusCodes.Status201Created)
         .Produces<ProblemDetails>(StatusCodes.Status422UnprocessableEntity);
 
+        group.MapGet("/", async (
+            IProviderRepository repository,
+            TimeProvider timeProvider,
+            CancellationToken ct) =>
+        {
+            var cutoff = timeProvider.GetUtcNow().AddMinutes(-5);
+            var providers = await repository.ListOnlineWithLocationAsync(cutoff, ct);
+            return Results.Ok(providers.Select(ProviderResponse.FromEntity));
+        })
+        .WithName("ListOnlineProviders")
+        .WithSummary("List online providers with recent GPS location")
+        .WithDescription("Returns available providers with recently updated GPS coordinates for live map display.")
+        .Produces<IEnumerable<ProviderResponse>>(StatusCodes.Status200OK);
+
         group.MapGet("/{id:guid}", async (
             [Description("Unique identifier of the provider.")] Guid id,
             IProviderRepository repository,

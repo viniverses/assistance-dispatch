@@ -17,6 +17,18 @@ builder.Services.AddExceptionHandler<DomainExceptionHandler>();
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<IDispatchNotifier, SignalRDispatchNotifier>();
 
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("Frontend", policy =>
+    {
+        policy
+            .WithOrigins("http://localhost:3000")
+            .AllowAnyHeader()
+            .AllowAnyMethod()
+            .AllowCredentials();
+    });
+});
+
 builder.Services.AddHealthChecks()
     .AddCheck<PostgresHealthCheck>("postgres");
 
@@ -45,6 +57,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+app.UseCors("Frontend");
 
 app.MapHealthChecks("/health");
 app.MapHub<DispatchHub>("/hubs/dispatch");
