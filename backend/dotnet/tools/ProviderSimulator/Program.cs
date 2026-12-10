@@ -95,9 +95,6 @@ internal sealed class ProviderSimulatorWorker(
 
                 foreach (var provider in providers.Values)
                 {
-                    provider.Latitude += (Random.Shared.NextDouble() - 0.5) * 0.001;
-                    provider.Longitude += (Random.Shared.NextDouble() - 0.5) * 0.001;
-
                     try
                     {
                         using var response = await http.PutAsJsonAsync(
