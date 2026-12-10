@@ -1,6 +1,74 @@
-@AssistanceDispatch.Api_HostAddress = http://localhost:5082
+@baseUrl = http://localhost:5000
 
-GET {{AssistanceDispatch.Api_HostAddress}}/weatherforecast/
-Accept: application/json
+### 1. Estimate price (TowTruck)
+POST {{baseUrl}}/api/pricing/estimate
+Content-Type: application/json
 
-###
+{
+  "serviceType": "TowTruck",
+  "originLatitude": -23.55052,
+  "originLongitude": -46.633308,
+  "destinationLatitude": -23.561414,
+  "destinationLongitude": -46.6558819
+}
+
+### 2. Register a provider
+POST {{baseUrl}}/api/providers
+Content-Type: application/json
+
+{
+  "name": "Carlos Tow Services",
+  "supportedServices": ["TowTruck", "Flatbed"]
+}
+
+### 3. Set provider available (replace {providerId})
+PATCH {{baseUrl}}/api/providers/{providerId}/availability
+Content-Type: application/json
+
+{
+  "isAvailable": true
+}
+
+### 4. Update provider location (replace {providerId})
+PUT {{baseUrl}}/api/providers/{providerId}/location
+Content-Type: application/json
+
+{
+  "latitude": -23.551,
+  "longitude": -46.634
+}
+
+### 5. Create an assistance request
+POST {{baseUrl}}/api/requests
+Content-Type: application/json
+
+{
+  "insuredId": "01945000-0000-7000-8000-000000000001",
+  "serviceType": "TowTruck",
+  "originLatitude": -23.55052,
+  "originLongitude": -46.633308,
+  "destinationLatitude": -23.561414,
+  "destinationLongitude": -46.6558819,
+  "vehiclePlate": "ABC1D23",
+  "vehicleModel": "Toyota Corolla",
+  "vehicleColor": "White"
+}
+
+### 6. List requests by status
+GET {{baseUrl}}/api/requests?status=Searching
+
+### 7. Accept a request atomically (replace {requestId} and {providerId})
+POST {{baseUrl}}/api/requests/{requestId}/accept
+Content-Type: application/json
+
+{
+  "providerId": "{providerId}"
+}
+
+### 8. Cancel a request (replace {requestId})
+POST {{baseUrl}}/api/requests/{requestId}/cancel
+Content-Type: application/json
+
+{
+  "reason": "Insured resolved the issue"
+}

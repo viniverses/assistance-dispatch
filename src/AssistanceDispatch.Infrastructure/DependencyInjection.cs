@@ -34,6 +34,8 @@ public static class DependencyInjection
 
         services.AddScoped<EstimatePriceUseCase>();
         services.AddScoped<CreateAssistanceRequestUseCase>();
+        services.AddScoped<AcceptAssistanceRequestUseCase>();
+        services.AddScoped<CancelAssistanceRequestUseCase>();
         services.AddScoped<RegisterProviderUseCase>();
         services.AddScoped<UpdateProviderAvailabilityUseCase>();
         services.AddScoped<UpdateProviderLocationUseCase>();
