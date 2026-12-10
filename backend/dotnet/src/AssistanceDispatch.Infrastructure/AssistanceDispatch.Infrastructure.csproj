@@ -11,6 +11,7 @@
     <PackageReference Include="MassTransit.RabbitMQ" Version="8.*" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.*" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL.NetTopologySuite" Version="10.0.*" />
+    <PackageReference Include="Quartz.Serialization.SystemTextJson" Version="3.22.0" />
   </ItemGroup>
 
   <ItemGroup>

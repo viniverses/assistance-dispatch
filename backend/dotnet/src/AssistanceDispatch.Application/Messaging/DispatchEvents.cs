@@ -2,14 +2,12 @@ using AssistanceDispatch.Domain.Enums;
 
 namespace AssistanceDispatch.Application.Messaging;
 
-public sealed record AssistanceRequestCreatedEvent
-(
+public sealed record AssistanceRequestCreatedEvent(
     Guid RequestId,
     ServiceType ServiceType,
     double OriginLatitude,
     double OriginLongitude,
-    DateTimeOffset CreatedAt
-);
+    DateTimeOffset CreatedAt);
 
 public sealed record DispatchRoundStartedEvent(
     Guid RequestId,
@@ -76,4 +74,5 @@ public sealed record ForceDispatchSearchEvent(
     ServiceType ServiceType,
     double OriginLatitude,
     double OriginLongitude,
-    DateTimeOffset RequestedAt);
+    DateTimeOffset RequestedAt,
+    Guid? ExcludedProviderId = null);

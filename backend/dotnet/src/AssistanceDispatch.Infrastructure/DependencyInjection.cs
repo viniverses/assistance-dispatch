@@ -1,5 +1,6 @@
 using System.Globalization;
 using AssistanceDispatch.Application.Interfaces;
+using AssistanceDispatch.Domain.Exceptions;
 using AssistanceDispatch.Infrastructure.Messaging;
 using AssistanceDispatch.Infrastructure.Messaging.Consumers;
 using AssistanceDispatch.Infrastructure.Messaging.Saga;
@@ -10,6 +11,7 @@ using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Quartz;
 
 namespace AssistanceDispatch.Infrastructure;
@@ -24,40 +26,57 @@ public static class DependencyInjection
         var connectionString = configuration.GetConnectionString("Default")
             ?? throw new InvalidOperationException("Connection string 'Default' is not configured.");
 
-        var rabbitMqUri = configuration.GetConnectionString("RabbitMq")
-            ?? "amqp://guest:guest@localhost:5672";
+        services.TryAddSingleton(TimeProvider.System);
 
-        services.Configure<DispatchOptions>(options =>
-        {
-            var section = configuration.GetSection(DispatchOptions.SectionName);
-
-            var radii = section.GetSection(nameof(DispatchOptions.RoundRadiiKm))
-                .GetChildren()
-                .Select(c => decimal.TryParse(c.Value, CultureInfo.InvariantCulture, out var value) ? value : (decimal?)null)
-                .Where(v => v.HasValue && v.Value > 0m)
-                .Select(v => v!.Value)
-                .ToArray();
-
-            if (radii.Length > 0)
+        services.AddOptions<DispatchOptions>()
+            .Configure(options =>
             {
-                options.RoundRadiiKm = radii;
-            }
+                var section = configuration.GetSection(DispatchOptions.SectionName);
 
-            if (int.TryParse(section[nameof(DispatchOptions.RoundTimeoutSeconds)], out var roundTimeout))
-            {
-                options.RoundTimeoutSeconds = roundTimeout;
-            }
+                var radiiChildren = section.GetSection(nameof(DispatchOptions.RoundRadiiKm)).GetChildren().ToArray();
+                if (radiiChildren.Length > 0)
+                {
+                    options.RoundRadiiKm = radiiChildren
+                        .Select(c => decimal.TryParse(c.Value, CultureInfo.InvariantCulture, out var value) ? value : -1m)
+                        .ToArray();
+                }
 
-            if (int.TryParse(section[nameof(DispatchOptions.ArrivalTimeoutMinutes)], out var arrivalTimeout))
-            {
-                options.ArrivalTimeoutMinutes = arrivalTimeout;
-            }
+                if (int.TryParse(section[nameof(DispatchOptions.RoundTimeoutSeconds)], CultureInfo.InvariantCulture, out var roundTimeout))
+                {
+                    options.RoundTimeoutSeconds = roundTimeout;
+                }
 
-            if (int.TryParse(section[nameof(DispatchOptions.MaxLocationAgeMinutes)], out var maxLocationAge))
-            {
-                options.MaxLocationAgeMinutes = maxLocationAge;
-            }
-        });
+                if (int.TryParse(section[nameof(DispatchOptions.ArrivalTimeoutMinutes)], CultureInfo.InvariantCulture, out var arrivalTimeout))
+                {
+                    options.ArrivalTimeoutMinutes = arrivalTimeout;
+                }
+
+                if (int.TryParse(section[nameof(DispatchOptions.MaxLocationAgeMinutes)], CultureInfo.InvariantCulture, out var maxLocationAge))
+                {
+                    options.MaxLocationAgeMinutes = maxLocationAge;
+                }
+
+                if (int.TryParse(section[nameof(DispatchOptions.MaxCandidatesPerRound)], CultureInfo.InvariantCulture, out var maxCandidates))
+                {
+                    options.MaxCandidatesPerRound = maxCandidates;
+                }
+            })
+            .Validate(
+                o => o.RoundRadiiKm is { Length: > 0 } && o.RoundRadiiKm.All(r => r > 0m),
+                "Dispatch:RoundRadiiKm must contain at least one positive radius.")
+            .Validate(
+                o => o.RoundTimeoutSeconds > 0,
+                "Dispatch:RoundTimeoutSeconds must be greater than zero.")
+            .Validate(
+                o => o.ArrivalTimeoutMinutes > 0,
+                "Dispatch:ArrivalTimeoutMinutes must be greater than zero.")
+            .Validate(
+                o => o.MaxLocationAgeMinutes > 0,
+                "Dispatch:MaxLocationAgeMinutes must be greater than zero.")
+            .Validate(
+                o => o.MaxCandidatesPerRound is > 0 and <= 500,
+                "Dispatch:MaxCandidatesPerRound must be between 1 and 500.")
+            .ValidateOnStart();
 
         services.AddDbContext<AppDbContext>(options =>
             options.UseNpgsql(connectionString, npgsql =>
@@ -77,7 +96,19 @@ public static class DependencyInjection
 
         if (enableDispatchWorkers)
         {
-            services.AddQuartz();
+            var usePersistentQuartz = bool.TryParse(configuration["Quartz:UsePersistentStore"], out var persistent) && persistent;
+            services.AddQuartz(q =>
+            {
+                if (usePersistentQuartz)
+                {
+                    q.UsePersistentStore(store =>
+                    {
+                        store.UsePostgres(connectionString);
+                        store.UseSystemTextJsonSerializer();
+                        store.UseClustering();
+                    });
+                }
+            });
             services.AddQuartzHostedService(options => options.WaitForJobsToComplete = true);
         }
 
@@ -95,13 +126,22 @@ public static class DependencyInjection
                 x.AddConsumer<ProviderArrivalTimeoutConsumer>();
                 x.AddConsumer<RealtimeNotificationConsumer>();
 
-                x.AddSagaStateMachine<DispatchStateMachine, DispatchState>()
+                x.AddSagaStateMachine<DispatchStateMachine, DispatchState>(typeof(DispatchStateSagaDefinition))
                     .EntityFrameworkRepository(r =>
                     {
                         r.ConcurrencyMode = ConcurrencyMode.Optimistic;
                         r.ExistingDbContext<AppDbContext>();
                         r.UsePostgres();
                     });
+
+                // Enable EF Core Inbox & Outbox on all domain receive endpoints (excluding Quartz scheduler queue).
+                x.AddConfigureEndpointsCallback((context, name, cfg) =>
+                {
+                    if (!string.Equals(name, "quartz", StringComparison.OrdinalIgnoreCase))
+                    {
+                        cfg.UseEntityFrameworkOutbox<AppDbContext>(context);
+                    }
+                });
             }
 
             x.AddEntityFrameworkOutbox<AppDbContext>(o =>
@@ -119,23 +159,36 @@ public static class DependencyInjection
                 }
             });
 
-            x.UsingRabbitMq((context, cfg) =>
+            if (enableDispatchWorkers)
             {
-                cfg.Host(new Uri(rabbitMqUri));
+                var rabbitMqUri = configuration.GetConnectionString("RabbitMq")
+                    ?? "amqp://guest:guest@localhost:5672";
 
-                if (enableDispatchWorkers)
+                x.UsingRabbitMq((context, cfg) =>
                 {
+                    cfg.Host(new Uri(rabbitMqUri));
                     cfg.UsePublishMessageScheduler();
-                }
 
-                cfg.UseMessageRetry(r => r.Exponential(
-                    retryLimit: 5,
-                    minInterval: TimeSpan.FromSeconds(1),
-                    maxInterval: TimeSpan.FromSeconds(30),
-                    intervalDelta: TimeSpan.FromSeconds(2)));
+                    cfg.UseMessageRetry(r =>
+                    {
+                        r.Ignore<DomainException>();
+                        r.Ignore<ArgumentException>();
+                        r.Exponential(
+                            retryLimit: 5,
+                            minInterval: TimeSpan.FromSeconds(1),
+                            maxInterval: TimeSpan.FromSeconds(30),
+                            intervalDelta: TimeSpan.FromSeconds(2));
+                    });
 
-                cfg.ConfigureEndpoints(context);
-            });
+                    cfg.ConfigureEndpoints(context);
+                });
+            }
+            else
+            {
+                // API-only mode writes events directly to the PostgreSQL Outbox table without opening
+                // an unused RabbitMQ broker connection or exposing a RabbitMQ bus health check.
+                x.UsingInMemory((_, _) => { });
+            }
         });
 
         return services;

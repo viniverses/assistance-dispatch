@@ -1,5 +1,6 @@
 using AssistanceDispatch.Application.Interfaces;
 using AssistanceDispatch.Application.Messaging;
+using AssistanceDispatch.Domain.Enums;
 using MassTransit;
 
 namespace AssistanceDispatch.Infrastructure.Messaging.Consumers;
@@ -10,7 +11,8 @@ public sealed class RealtimeNotificationConsumer(IDispatchNotifier notifier) :
     IConsumer<NoProviderAvailableEvent>,
     IConsumer<ServiceStartedEvent>,
     IConsumer<ServiceCompletedEvent>,
-    IConsumer<AssistanceRequestCancelledEvent>
+    IConsumer<AssistanceRequestCancelledEvent>,
+    IConsumer<ForceDispatchSearchEvent>
 {
     public Task Consume(ConsumeContext<OfferSentEvent> context) =>
         notifier.NotifyOfferSentAsync(
@@ -23,7 +25,7 @@ public sealed class RealtimeNotificationConsumer(IDispatchNotifier notifier) :
     public Task Consume(ConsumeContext<AssistanceRequestAcceptedEvent> context) =>
         notifier.NotifyRequestStatusChangedAsync(
             context.Message.RequestId,
-            "Accepted",
+            nameof(AssistanceRequestStatus.Accepted),
             providerId: context.Message.ProviderId,
             ct: context.CancellationToken);
 
@@ -31,7 +33,7 @@ public sealed class RealtimeNotificationConsumer(IDispatchNotifier notifier) :
     {
         await notifier.NotifyRequestStatusChangedAsync(
             context.Message.RequestId,
-            "NoProviderFound",
+            nameof(AssistanceRequestStatus.NoProviderFound),
             ct: context.CancellationToken);
 
         await notifier.NotifyOperatorNoProviderFoundAsync(
@@ -43,14 +45,14 @@ public sealed class RealtimeNotificationConsumer(IDispatchNotifier notifier) :
     public Task Consume(ConsumeContext<ServiceStartedEvent> context) =>
         notifier.NotifyRequestStatusChangedAsync(
             context.Message.RequestId,
-            "InProgress",
+            nameof(AssistanceRequestStatus.InProgress),
             providerId: context.Message.ProviderId,
             ct: context.CancellationToken);
 
     public Task Consume(ConsumeContext<ServiceCompletedEvent> context) =>
         notifier.NotifyRequestStatusChangedAsync(
             context.Message.RequestId,
-            "Completed",
+            nameof(AssistanceRequestStatus.Completed),
             providerId: context.Message.ProviderId,
             finalAmount: context.Message.FinalAmount,
             currency: context.Message.Currency,
@@ -59,6 +61,12 @@ public sealed class RealtimeNotificationConsumer(IDispatchNotifier notifier) :
     public Task Consume(ConsumeContext<AssistanceRequestCancelledEvent> context) =>
         notifier.NotifyRequestStatusChangedAsync(
             context.Message.RequestId,
-            "Cancelled",
+            nameof(AssistanceRequestStatus.Cancelled),
+            ct: context.CancellationToken);
+
+    public Task Consume(ConsumeContext<ForceDispatchSearchEvent> context) =>
+        notifier.NotifyRequestStatusChangedAsync(
+            context.Message.RequestId,
+            nameof(AssistanceRequestStatus.Searching),
             ct: context.CancellationToken);
 }
