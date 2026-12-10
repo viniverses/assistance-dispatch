@@ -314,7 +314,7 @@ internal static class SimulatedProviderOfferHandler
         Console.WriteLine($"[WON!] {provider.Name} accepted request {requestId}!");
 
         // Simulate driving to location, starting service, and completing it
-        await Task.Delay(TimeSpan.FromSeconds(5), ct);
+        await Task.Delay(TimeSpan.FromSeconds(10), ct);
         using var startResponse = await http.PostAsJsonAsync(
             $"api/requests/{requestId}/start",
             new { providerId = provider.Id },
@@ -327,7 +327,7 @@ internal static class SimulatedProviderOfferHandler
 
         Console.WriteLine($"[InProgress] {provider.Name} arrived and started service for {requestId}.");
 
-        await Task.Delay(TimeSpan.FromSeconds(5), ct);
+        await Task.Delay(TimeSpan.FromSeconds(15), ct);
         var actualDistance = Math.Round((decimal)(Random.Shared.NextDouble() * 15.0 + 3.0), 2);
         using var completeResponse = await http.PostAsJsonAsync(
             $"api/requests/{requestId}/complete",
