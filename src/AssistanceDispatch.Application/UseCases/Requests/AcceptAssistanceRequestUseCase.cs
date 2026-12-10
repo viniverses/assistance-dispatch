@@ -19,33 +19,45 @@ public sealed class AcceptAssistanceRequestUseCase(
         AcceptAssistanceRequestCommand command,
         CancellationToken ct = default)
     {
-        var provider = await providerRepository.GetByIdAsync(command.ProviderId, ct)
-            ?? throw new DomainException($"Provider {command.ProviderId} was not found.");
+        await using var transaction = await unitOfWork.BeginTransactionAsync(ct);
 
-        if (provider.ActiveRequestId is not null)
+        var providerAssigned = await providerRepository.TryAssignRequestAtomicallyAsync(
+            command.ProviderId,
+            command.RequestId,
+            ct);
+
+        if (!providerAssigned)
         {
+            await transaction.RollbackAsync(ct);
+
+            var provider = await providerRepository.GetByIdAsync(command.ProviderId, ct);
+            if (provider is null)
+            {
+                throw new DomainException($"Provider {command.ProviderId} was not found.");
+            }
+
             throw new DomainException("Provider already has an active request.");
         }
 
         var now = timeProvider.GetUtcNow();
-        var accepted = await requestRepository.TryAcceptAtomicallyAsync(
+        var requestAccepted = await requestRepository.TryAcceptAtomicallyAsync(
             command.RequestId,
             command.ProviderId,
             now,
             ct);
 
-        if (!accepted)
+        if (!requestAccepted)
         {
+            await transaction.RollbackAsync(ct);
             return new AcceptAssistanceRequestResult(false, "Offer is no longer available.");
         }
-
-        provider.AssignRequest(command.RequestId);
 
         await eventPublisher.PublishAsync(
             new AssistanceRequestAcceptedEvent(command.RequestId, command.ProviderId, now),
             ct);
 
         await unitOfWork.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
 
         return new AcceptAssistanceRequestResult(true, "Request accepted successfully.");
     }

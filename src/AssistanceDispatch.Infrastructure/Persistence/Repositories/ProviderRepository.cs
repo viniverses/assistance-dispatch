@@ -18,6 +18,20 @@ internal sealed class ProviderRepository(AppDbContext dbContext) : IProviderRepo
         return await dbContext.Providers.FirstOrDefaultAsync(p => p.Id == id, ct);
     }
 
+    public async Task<bool> TryAssignRequestAtomicallyAsync(
+        Guid providerId,
+        Guid requestId,
+        CancellationToken ct = default)
+    {
+        var affectedRows = await dbContext.Providers
+            .Where(p => p.Id == providerId && p.ActiveRequestId == null)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(p => p.ActiveRequestId, requestId),
+                ct);
+
+        return affectedRows == 1;
+    }
+
     public async Task<IReadOnlyList<Provider>> FindEligibleWithinRadiusAsync(
         Location origin,
         Radius radius,

@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using AssistanceDispatch.Api.Endpoints;
 using AssistanceDispatch.Api.Middleware;
 using AssistanceDispatch.Api.OpenApi;
+using AssistanceDispatch.Application;
 using AssistanceDispatch.Infrastructure;
 using Scalar.AspNetCore;
 
@@ -10,6 +11,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddApiOpenApi();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();
+builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 
 builder.Services.ConfigureHttpJsonOptions(options =>

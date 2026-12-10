@@ -1,8 +1,5 @@
+using System.Globalization;
 using AssistanceDispatch.Application.Interfaces;
-using AssistanceDispatch.Application.Services;
-using AssistanceDispatch.Application.UseCases.Pricing;
-using AssistanceDispatch.Application.UseCases.Providers;
-using AssistanceDispatch.Application.UseCases.Requests;
 using AssistanceDispatch.Infrastructure.Messaging;
 using AssistanceDispatch.Infrastructure.Messaging.Consumers;
 using AssistanceDispatch.Infrastructure.Messaging.Saga;
@@ -32,6 +29,19 @@ public static class DependencyInjection
         services.Configure<DispatchOptions>(options =>
         {
             var section = configuration.GetSection(DispatchOptions.SectionName);
+
+            var radii = section.GetSection(nameof(DispatchOptions.RoundRadiiKm))
+                .GetChildren()
+                .Select(c => decimal.TryParse(c.Value, CultureInfo.InvariantCulture, out var value) ? value : (decimal?)null)
+                .Where(v => v.HasValue && v.Value > 0m)
+                .Select(v => v!.Value)
+                .ToArray();
+
+            if (radii.Length > 0)
+            {
+                options.RoundRadiiKm = radii;
+            }
+
             if (int.TryParse(section[nameof(DispatchOptions.RoundTimeoutSeconds)], out var roundTimeout))
             {
                 options.RoundTimeoutSeconds = roundTimeout;
@@ -55,21 +65,7 @@ public static class DependencyInjection
         services.AddScoped<IAssistanceRequestRepository, AssistanceRequestRepository>();
         services.AddScoped<IProviderRepository, ProviderRepository>();
         services.AddScoped<IEventPublisher, MassTransitEventPublisher>();
-
-        services.AddSingleton(TimeProvider.System);
-        services.AddSingleton<IDistanceCalculator, HaversineDistanceCalculator>();
         services.AddSingleton<IServiceTariffProvider, DefaultServiceTariffProvider>();
-
-        services.AddScoped<EstimatePriceUseCase>();
-        services.AddScoped<CreateAssistanceRequestUseCase>();
-        services.AddScoped<AcceptAssistanceRequestUseCase>();
-        services.AddScoped<DeclineOfferUseCase>();
-        services.AddScoped<StartServiceUseCase>();
-        services.AddScoped<CompleteServiceUseCase>();
-        services.AddScoped<CancelAssistanceRequestUseCase>();
-        services.AddScoped<RegisterProviderUseCase>();
-        services.AddScoped<UpdateProviderAvailabilityUseCase>();
-        services.AddScoped<UpdateProviderLocationUseCase>();
 
         services.AddQuartz();
         services.AddQuartzHostedService(options => options.WaitForJobsToComplete = true);

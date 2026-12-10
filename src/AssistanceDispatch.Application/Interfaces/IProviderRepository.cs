@@ -8,6 +8,7 @@ public interface IProviderRepository
 {
     Task AddAsync(Provider provider, CancellationToken ct = default);
     Task<Provider?> GetByIdAsync(Guid id, CancellationToken ct = default);
+    Task<bool> TryAssignRequestAtomicallyAsync(Guid providerId, Guid requestId, CancellationToken ct = default);
     Task<IReadOnlyList<Provider>> FindEligibleWithinRadiusAsync(
         Location origin,
         Radius radius,
