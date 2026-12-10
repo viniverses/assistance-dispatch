@@ -14,8 +14,10 @@ public sealed class StartServiceUseCase(
 {
     public async Task ExecuteAsync(StartServiceCommand command, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(command);
+
         var request = await requestRepository.GetByIdAsync(command.RequestId, ct)
-            ?? throw new DomainException($"Assistance request {command.RequestId} was not found.");
+            ?? throw new NotFoundException($"Assistance request {command.RequestId} was not found.");
 
         var now = timeProvider.GetUtcNow();
         request.StartService(command.ProviderId, now);

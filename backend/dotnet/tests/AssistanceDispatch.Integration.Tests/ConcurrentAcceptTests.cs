@@ -30,7 +30,13 @@ public class ConcurrentAcceptTests(PostgresContainerFixture fixture)
         request.Confirm();
 
         var providers = Enumerable.Range(1, 5)
-            .Select(i => Provider.Create($"Provider {i}", [ServiceType.TowTruck]))
+            .Select(i =>
+            {
+                var p = Provider.Create($"Provider {i}", [ServiceType.TowTruck]);
+                p.SetAvailability(true);
+                p.UpdateLocation(Origin, now);
+                return p;
+            })
             .ToList();
 
         await using (var setupDb = fixture.CreateDbContext())
@@ -87,6 +93,8 @@ public class ConcurrentAcceptTests(PostgresContainerFixture fixture)
         requestB.Confirm();
 
         var provider = Provider.Create("Solo Provider", [ServiceType.TowTruck]);
+        provider.SetAvailability(true);
+        provider.UpdateLocation(Origin, now);
 
         await using (var setupDb = fixture.CreateDbContext())
         {

@@ -10,6 +10,7 @@
     <Project Path="src/AssistanceDispatch.Infrastructure/AssistanceDispatch.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/AssistanceDispatch.Application.Tests/AssistanceDispatch.Application.Tests.csproj" />
     <Project Path="tests/AssistanceDispatch.Domain.Tests/AssistanceDispatch.Domain.Tests.csproj" />
     <Project Path="tests/AssistanceDispatch.Integration.Tests/AssistanceDispatch.Integration.Tests.csproj" />
   </Folder>

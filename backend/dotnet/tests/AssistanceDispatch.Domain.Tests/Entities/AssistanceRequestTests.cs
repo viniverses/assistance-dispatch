@@ -118,7 +118,7 @@ public class AssistanceRequestTests
         request.Confirm();
         request.Accept(Guid.CreateVersion7(), Now);
 
-        Assert.Throws<DomainException>(() => request.StartService(Guid.CreateVersion7(), Now.AddMinutes(10)));
+        Assert.Throws<ForbiddenException>(() => request.StartService(Guid.CreateVersion7(), Now.AddMinutes(10)));
     }
 
     [Fact]
@@ -130,7 +130,7 @@ public class AssistanceRequestTests
         request.Accept(assignedProvider, Now);
         request.StartService(assignedProvider, Now.AddMinutes(10));
 
-        Assert.Throws<DomainException>(() => request.Complete(Guid.CreateVersion7(), Money.From(150m), Now.AddMinutes(30)));
+        Assert.Throws<ForbiddenException>(() => request.Complete(Guid.CreateVersion7(), Money.From(150m), Now.AddMinutes(30)));
     }
 
     [Fact]

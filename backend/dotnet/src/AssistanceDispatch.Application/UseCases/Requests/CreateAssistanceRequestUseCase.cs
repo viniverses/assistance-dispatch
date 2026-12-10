@@ -1,8 +1,9 @@
 using AssistanceDispatch.Application.Interfaces;
 using AssistanceDispatch.Application.Messaging;
-using AssistanceDispatch.Application.UseCases.Pricing;
+using AssistanceDispatch.Application.Services;
 using AssistanceDispatch.Domain.Entities;
 using AssistanceDispatch.Domain.Enums;
+using AssistanceDispatch.Domain.Exceptions;
 using AssistanceDispatch.Domain.ValueObjects;
 
 namespace AssistanceDispatch.Application.UseCases.Requests;
@@ -27,7 +28,7 @@ public sealed record CreateAssistanceRequestResult(
     string Currency);
 
 public sealed class CreateAssistanceRequestUseCase(
-    EstimatePriceUseCase estimatePriceUseCase,
+    PriceEstimationService priceEstimationService,
     IAssistanceRequestRepository requestRepository,
     IEventPublisher eventPublisher,
     IUnitOfWork unitOfWork,
@@ -37,26 +38,40 @@ public sealed class CreateAssistanceRequestUseCase(
         CreateAssistanceRequestCommand command,
         CancellationToken ct = default)
     {
-        var estimate = await estimatePriceUseCase.ExecuteAsync(
-            new EstimatePriceQuery(
-                command.ServiceType,
-                command.OriginLatitude,
-                command.OriginLongitude,
-                command.DestinationLatitude,
-                command.DestinationLongitude),
-            ct);
+        ArgumentNullException.ThrowIfNull(command);
+
+        if (command.InsuredId == Guid.Empty)
+        {
+            throw new DomainException("Insured ID is required.");
+        }
+
+        if (!Enum.IsDefined(command.ServiceType))
+        {
+            throw new DomainException("Invalid service type.");
+        }
 
         var origin = Location.Create(command.OriginLatitude, command.OriginLongitude);
+        var destination = PriceEstimationService.ParseOptionalDestination(
+            command.DestinationLatitude,
+            command.DestinationLongitude);
 
-        Location? destination = command.DestinationLatitude.HasValue && command.DestinationLongitude.HasValue
-            ? Location.Create(command.DestinationLatitude.Value, command.DestinationLongitude.Value)
-            : null;
+        if (command.ServiceType == ServiceType.Taxi && destination is null)
+        {
+            throw new DomainException("Destination is required for taxi requests.");
+        }
 
-        VehicleInfo? vehicle = !string.IsNullOrWhiteSpace(command.VehiclePlate) || !string.IsNullOrWhiteSpace(command.VehicleModel)
+        VehicleInfo? vehicle = !string.IsNullOrWhiteSpace(command.VehiclePlate) ||
+                               !string.IsNullOrWhiteSpace(command.VehicleModel) ||
+                               !string.IsNullOrWhiteSpace(command.VehicleColor)
             ? VehicleInfo.Create(command.VehiclePlate ?? string.Empty, command.VehicleModel ?? string.Empty, command.VehicleColor)
             : null;
 
-        var estimatedPrice = Money.From(estimate.EstimatedAmount, estimate.Currency);
+        if (command.ServiceType is ServiceType.TowTruck or ServiceType.Flatbed && vehicle is null)
+        {
+            throw new DomainException("Vehicle information is required for tow truck and flatbed requests.");
+        }
+
+        var estimation = await priceEstimationService.EstimateAsync(command.ServiceType, origin, destination, ct);
         var now = timeProvider.GetUtcNow();
 
         var request = AssistanceRequest.Create(
@@ -65,7 +80,7 @@ public sealed class CreateAssistanceRequestUseCase(
             origin,
             destination,
             vehicle,
-            estimatedPrice,
+            estimation.EstimatedPrice,
             now,
             command.OriginAddress,
             command.DestinationAddress);

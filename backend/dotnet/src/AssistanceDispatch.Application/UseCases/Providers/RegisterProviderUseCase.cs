@@ -22,6 +22,8 @@ public sealed class RegisterProviderUseCase(
         RegisterProviderCommand command,
         CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(command);
+
         var provider = Provider.Create(command.Name, command.SupportedServices, command.PhoneNumber);
 
         await providerRepository.AddAsync(provider, ct);

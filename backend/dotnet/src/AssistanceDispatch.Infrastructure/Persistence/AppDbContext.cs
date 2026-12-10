@@ -19,6 +19,20 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         return new EfCoreUnitOfWorkTransaction(transaction);
     }
 
+    public async Task<T> ExecuteInTransactionAsync<T>(
+        Func<IUnitOfWorkTransaction, CancellationToken, Task<T>> operation,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+
+        var strategy = Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var transaction = await BeginTransactionAsync(ct);
+            return await operation(transaction, ct);
+        });
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasPostgresExtension("postgis");

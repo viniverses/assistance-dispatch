@@ -15,8 +15,10 @@ public sealed class CancelAssistanceRequestUseCase(
 {
     public async Task ExecuteAsync(CancelAssistanceRequestCommand command, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(command);
+
         var request = await requestRepository.GetByIdAsync(command.RequestId, ct)
-            ?? throw new DomainException($"Assistance request {command.RequestId} was not found.");
+            ?? throw new NotFoundException($"Assistance request {command.RequestId} was not found.");
 
         var assignedProviderId = request.AcceptedProviderId;
         var now = timeProvider.GetUtcNow();

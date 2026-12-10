@@ -140,10 +140,15 @@ public sealed class AssistanceRequest
         StartedAt = startedAt;
     }
 
-    public void Complete(Guid providerId, Money finalPrice, DateTimeOffset completedAt)
+    public void EnsureCanComplete(Guid providerId)
     {
         EnsureStatus(AssistanceRequestStatus.InProgress, nameof(Complete));
         EnsureAssignedProvider(providerId);
+    }
+
+    public void Complete(Guid providerId, Money finalPrice, DateTimeOffset completedAt)
+    {
+        EnsureCanComplete(providerId);
 
         if (!finalPrice.IsInitialized)
         {
@@ -226,7 +231,7 @@ public sealed class AssistanceRequest
     {
         if (AcceptedProviderId != providerId)
         {
-            throw new DomainException("Only the assigned provider can perform this action.");
+            throw new ForbiddenException("Only the assigned provider can perform this action.");
         }
     }
 }

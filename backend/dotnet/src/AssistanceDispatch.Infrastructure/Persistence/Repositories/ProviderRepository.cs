@@ -31,13 +31,21 @@ internal sealed class ProviderRepository(AppDbContext dbContext) : IProviderRepo
     public async Task<bool> TryAssignRequestAtomicallyAsync(
         Guid providerId,
         Guid requestId,
+        ServiceType serviceType,
         CancellationToken ct = default)
     {
-        var affectedRows = await dbContext.Providers
-            .Where(p => p.Id == providerId && p.ActiveRequestId == null)
-            .ExecuteUpdateAsync(
-                setters => setters.SetProperty(p => p.ActiveRequestId, requestId),
-                ct);
+        var serviceTypeId = (int)serviceType;
+
+        var affectedRows = await dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+             UPDATE providers
+             SET active_request_id = {requestId}
+             WHERE id = {providerId}
+               AND active_request_id IS NULL
+               AND is_available = TRUE
+               AND supported_services @> ARRAY[{serviceTypeId}]
+             """,
+            ct);
 
         return affectedRows == 1;
     }

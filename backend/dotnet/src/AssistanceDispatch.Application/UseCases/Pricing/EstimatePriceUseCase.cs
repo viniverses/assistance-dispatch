@@ -1,7 +1,5 @@
-using AssistanceDispatch.Application.Interfaces;
+using AssistanceDispatch.Application.Services;
 using AssistanceDispatch.Domain.Enums;
-using AssistanceDispatch.Domain.Exceptions;
-using AssistanceDispatch.Domain.Pricing;
 using AssistanceDispatch.Domain.ValueObjects;
 
 namespace AssistanceDispatch.Application.UseCases.Pricing;
@@ -18,33 +16,22 @@ public sealed record EstimatePriceResult(
     decimal EstimatedAmount,
     string Currency);
 
-public sealed class EstimatePriceUseCase(
-    IDistanceCalculator distanceCalculator,
-    IServiceTariffProvider tariffProvider)
+public sealed class EstimatePriceUseCase(PriceEstimationService priceEstimationService)
 {
     public async Task<EstimatePriceResult> ExecuteAsync(EstimatePriceQuery query, CancellationToken ct = default)
     {
-        var tariff = await tariffProvider.GetByServiceTypeAsync(query.ServiceType, ct)
-            ?? throw new DomainException($"No tariff configured for service type {query.ServiceType}.");
+        ArgumentNullException.ThrowIfNull(query);
 
         var origin = Location.Create(query.OriginLatitude, query.OriginLongitude);
+        var destination = PriceEstimationService.ParseOptionalDestination(
+            query.DestinationLatitude,
+            query.DestinationLongitude);
 
-        Distance distance;
-        if (query.DestinationLatitude.HasValue && query.DestinationLongitude.HasValue)
-        {
-            var destination = Location.Create(query.DestinationLatitude.Value, query.DestinationLongitude.Value);
-            distance = await distanceCalculator.CalculateAsync(origin, destination, ct);
-        }
-        else
-        {
-            distance = Distance.Zero;
-        }
-
-        var estimatedPrice = PricingCalculator.Calculate(tariff, distance);
+        var estimation = await priceEstimationService.EstimateAsync(query.ServiceType, origin, destination, ct);
 
         return new EstimatePriceResult(
-            distance.Kilometers,
-            estimatedPrice.Amount,
-            estimatedPrice.Currency);
+            estimation.Distance.Kilometers,
+            estimation.EstimatedPrice.Amount,
+            estimation.EstimatedPrice.Currency);
     }
 }

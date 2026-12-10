@@ -11,8 +11,10 @@ public sealed class UpdateProviderAvailabilityUseCase(
 {
     public async Task ExecuteAsync(UpdateProviderAvailabilityCommand command, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(command);
+
         var provider = await providerRepository.GetByIdAsync(command.ProviderId, ct)
-            ?? throw new DomainException($"Provider {command.ProviderId} was not found.");
+            ?? throw new NotFoundException($"Provider {command.ProviderId} was not found.");
 
         provider.SetAvailability(command.IsAvailable);
         await unitOfWork.SaveChangesAsync(ct);

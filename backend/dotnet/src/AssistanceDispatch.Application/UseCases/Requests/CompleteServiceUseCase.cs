@@ -28,13 +28,18 @@ public sealed class CompleteServiceUseCase(
         CompleteServiceCommand command,
         CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(command);
+
         var request = await requestRepository.GetByIdAsync(command.RequestId, ct)
-            ?? throw new DomainException($"Assistance request {command.RequestId} was not found.");
+            ?? throw new NotFoundException($"Assistance request {command.RequestId} was not found.");
+
+        request.EnsureCanComplete(command.ProviderId);
+
+        var actualDistance = Distance.FromKilometers(command.ActualDistanceKilometers);
 
         var tariff = await tariffProvider.GetByServiceTypeAsync(request.ServiceType, ct)
             ?? throw new DomainException($"No tariff configured for service type {request.ServiceType}.");
 
-        var actualDistance = Distance.FromKilometers(command.ActualDistanceKilometers);
         var finalPrice = PricingCalculator.Calculate(tariff, actualDistance);
         var now = timeProvider.GetUtcNow();
 
