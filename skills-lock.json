@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "better-ui": {
+      "commit": "db4bc36c5ad3689c880b638a9d97aefee2ce25d4",
+      "computedHash": "e9e9bedb426428a6f9d86927b77f14b6acc3d348a7ec9552c071bc2bfb39ca65",
+      "skillPath": "skills/better-ui/SKILL.md",
+      "source": "jakubkrehel/skills",
+      "sourceType": "github"
+    },
+    "emil-design-eng": {
+      "commit": "17a34418ac3085aa806f09be5669100ad13117a5",
+      "computedHash": "e66673cbf9a0bb6e215828f31f5e090a1e98ba61ae9bb69adfdaf1e4a3c0b859",
+      "skillPath": "skills/emil-design-eng/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
