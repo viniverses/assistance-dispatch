@@ -24,10 +24,14 @@ internal sealed class AssistanceRequestConfiguration : IEntityTypeConfiguration<
             .HasConversion(LocationToPointConverter.Instance)
             .IsRequired();
 
+        builder.Property(x => x.OriginAddress).HasColumnName("origin_address").HasMaxLength(300);
+
         builder.Property(x => x.Destination)
             .HasColumnName("destination")
             .HasColumnType("geography (point, 4326)")
             .HasConversion(LocationToPointConverter.Instance);
+
+        builder.Property(x => x.DestinationAddress).HasColumnName("destination_address").HasMaxLength(300);
 
         builder.OwnsOne(x => x.Vehicle, vehicle =>
         {

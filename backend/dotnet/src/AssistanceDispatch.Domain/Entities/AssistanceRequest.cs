@@ -11,7 +11,9 @@ public sealed class AssistanceRequest
     public ServiceType ServiceType { get; private set; }
     public AssistanceRequestStatus Status { get; private set; }
     public Location Origin { get; private set; }
+    public string? OriginAddress { get; private set; }
     public Location? Destination { get; private set; }
+    public string? DestinationAddress { get; private set; }
     public VehicleInfo? Vehicle { get; private set; }
     public Money EstimatedPrice { get; private set; }
     public Money? FinalPrice { get; private set; }
@@ -35,7 +37,9 @@ public sealed class AssistanceRequest
         Location? destination,
         VehicleInfo? vehicle,
         Money estimatedPrice,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        string? originAddress = null,
+        string? destinationAddress = null)
     {
         if (insuredId == Guid.Empty)
         {
@@ -64,7 +68,9 @@ public sealed class AssistanceRequest
             ServiceType = serviceType,
             Status = AssistanceRequestStatus.Created,
             Origin = origin,
+            OriginAddress = string.IsNullOrWhiteSpace(originAddress) ? null : originAddress.Trim(),
             Destination = destination,
+            DestinationAddress = string.IsNullOrWhiteSpace(destinationAddress) ? null : destinationAddress.Trim(),
             Vehicle = vehicle,
             EstimatedPrice = estimatedPrice,
             CreatedAt = createdAt

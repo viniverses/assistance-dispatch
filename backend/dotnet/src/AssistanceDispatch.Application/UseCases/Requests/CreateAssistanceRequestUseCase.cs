@@ -16,7 +16,9 @@ public sealed record CreateAssistanceRequestCommand(
     double? DestinationLongitude,
     string? VehiclePlate,
     string? VehicleModel,
-    string? VehicleColor);
+    string? VehicleColor,
+    string? OriginAddress = null,
+    string? DestinationAddress = null);
 
 public sealed record CreateAssistanceRequestResult(
     Guid RequestId,
@@ -64,7 +66,9 @@ public sealed class CreateAssistanceRequestUseCase(
             destination,
             vehicle,
             estimatedPrice,
-            now);
+            now,
+            command.OriginAddress,
+            command.DestinationAddress);
 
         request.Confirm();
 
