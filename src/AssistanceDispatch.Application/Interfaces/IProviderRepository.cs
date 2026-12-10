@@ -1,0 +1,18 @@
+using AssistanceDispatch.Domain.Entities;
+using AssistanceDispatch.Domain.Enums;
+using AssistanceDispatch.Domain.ValueObjects;
+
+namespace AssistanceDispatch.Application.Interfaces;
+
+public interface IProviderRepository
+{
+    Task AddAsync(Provider provider, CancellationToken ct = default);
+    Task<Provider?> GetByIdAsync(Guid id, CancellationToken ct = default);
+    Task<IReadOnlyList<Provider>> FindEligibleWithinRadiusAsync(
+        Location origin,
+        Radius radius,
+        ServiceType serviceType,
+        DateTimeOffset locationUpdatedAfter,
+        IReadOnlyCollection<Guid> excludedProviderIds,
+        CancellationToken ct = default);
+}
