@@ -9,15 +9,6 @@ public sealed record AssistanceRequestCreatedEvent(
     double OriginLongitude,
     DateTimeOffset CreatedAt);
 
-public sealed record DispatchRoundStartedEvent(
-    Guid RequestId,
-    int RoundNumber,
-    decimal RadiusKilometers,
-    ServiceType ServiceType,
-    double OriginLatitude,
-    double OriginLongitude,
-    IReadOnlyCollection<Guid> ExcludedProviderIds);
-
 public sealed record OfferSentEvent(
     Guid RequestId,
     Guid ProviderId,
@@ -29,11 +20,6 @@ public sealed record OfferDeclinedEvent(
     Guid RequestId,
     Guid ProviderId,
     DateTimeOffset DeclinedAt);
-
-public sealed record OfferExpiredEvent(
-    Guid RequestId,
-    int RoundNumber,
-    DateTimeOffset ExpiredAt);
 
 public sealed record AssistanceRequestAcceptedEvent(
     Guid RequestId,
@@ -60,14 +46,6 @@ public sealed record AssistanceRequestCancelledEvent(
     Guid RequestId,
     string? Reason,
     DateTimeOffset CancelledAt);
-
-public sealed record DispatchRoundTimeoutEvent(
-    Guid RequestId,
-    int RoundNumber);
-
-public sealed record ProviderArrivalTimeoutEvent(
-    Guid RequestId,
-    Guid ProviderId);
 
 public sealed record ForceDispatchSearchEvent(
     Guid RequestId,

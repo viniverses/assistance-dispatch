@@ -1,4 +1,6 @@
 using AssistanceDispatch.Application.Interfaces;
+using AssistanceDispatch.Domain.Enums;
+using AssistanceDispatch.Domain.ValueObjects;
 using Microsoft.AspNetCore.SignalR;
 
 namespace AssistanceDispatch.Api.Hubs;
@@ -19,13 +21,17 @@ internal sealed class SignalRDispatchNotifier(IHubContext<DispatchHub, IDispatch
 
     public Task NotifyRequestStatusChangedAsync(
         Guid requestId,
-        string status,
+        AssistanceRequestStatus status,
         Guid? providerId = null,
-        decimal? finalAmount = null,
-        string? currency = null,
+        Money? finalPrice = null,
         CancellationToken ct = default)
     {
-        var payload = new RequestStatusChangedMessage(requestId, status, providerId, finalAmount, currency);
+        var payload = new RequestStatusChangedMessage(
+            requestId,
+            status,
+            providerId,
+            finalPrice?.Amount,
+            finalPrice?.Currency);
 
         // Clients.Groups automatically deduplicates connections that belong to both groups.
         return hubContext.Clients

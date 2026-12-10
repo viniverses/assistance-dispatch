@@ -1,3 +1,4 @@
+using AssistanceDispatch.Domain.Enums;
 using Microsoft.AspNetCore.SignalR;
 
 namespace AssistanceDispatch.Api.Hubs;
@@ -10,7 +11,7 @@ public sealed record OfferReceivedMessage(
 
 public sealed record RequestStatusChangedMessage(
     Guid RequestId,
-    string Status,
+    AssistanceRequestStatus Status,
     Guid? ProviderId,
     decimal? FinalAmount,
     string? Currency);

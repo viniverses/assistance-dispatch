@@ -1,3 +1,5 @@
+using AssistanceDispatch.Domain.Enums;
+
 namespace AssistanceDispatch.Infrastructure.Messaging;
 
 public static class InternalDispatchConstants
@@ -17,7 +19,7 @@ public sealed record InternalOfferNotice(
 
 public sealed record InternalStatusNotice(
     Guid RequestId,
-    string Status,
+    AssistanceRequestStatus Status,
     Guid? ProviderId,
     decimal? FinalAmount,
     string? Currency);

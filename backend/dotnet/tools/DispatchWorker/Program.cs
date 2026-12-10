@@ -1,6 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using AssistanceDispatch.Application.Interfaces;
+using AssistanceDispatch.Domain.Enums;
+using AssistanceDispatch.Domain.ValueObjects;
 using AssistanceDispatch.Infrastructure;
 using AssistanceDispatch.Infrastructure.Messaging;
 
@@ -27,6 +31,10 @@ internal sealed class ApiDispatchNotifier(
     ILogger<ApiDispatchNotifier> logger) : IDispatchNotifier
 {
     private const int MaxAttempts = 3;
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
 
     public Task NotifyOfferSentAsync(
         Guid requestId,
@@ -41,14 +49,13 @@ internal sealed class ApiDispatchNotifier(
 
     public Task NotifyRequestStatusChangedAsync(
         Guid requestId,
-        string status,
+        AssistanceRequestStatus status,
         Guid? providerId = null,
-        decimal? finalAmount = null,
-        string? currency = null,
+        Money? finalPrice = null,
         CancellationToken ct = default) =>
         PostWithRetryAsync(
             InternalDispatchConstants.StatusPath,
-            new InternalStatusNotice(requestId, status, providerId, finalAmount, currency),
+            new InternalStatusNotice(requestId, status, providerId, finalPrice?.Amount, finalPrice?.Currency),
             ct);
 
     public Task NotifyOperatorNoProviderFoundAsync(
@@ -66,7 +73,7 @@ internal sealed class ApiDispatchNotifier(
         {
             try
             {
-                using var response = await http.PostAsJsonAsync(path, payload, ct);
+                using var response = await http.PostAsJsonAsync(path, payload, JsonOptions, ct);
                 if (response.IsSuccessStatusCode)
                 {
                     return;

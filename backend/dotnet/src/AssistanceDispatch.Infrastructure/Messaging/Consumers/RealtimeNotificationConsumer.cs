@@ -1,6 +1,7 @@
 using AssistanceDispatch.Application.Interfaces;
 using AssistanceDispatch.Application.Messaging;
 using AssistanceDispatch.Domain.Enums;
+using AssistanceDispatch.Domain.ValueObjects;
 using MassTransit;
 
 namespace AssistanceDispatch.Infrastructure.Messaging.Consumers;
@@ -25,7 +26,7 @@ public sealed class RealtimeNotificationConsumer(IDispatchNotifier notifier) :
     public Task Consume(ConsumeContext<AssistanceRequestAcceptedEvent> context) =>
         notifier.NotifyRequestStatusChangedAsync(
             context.Message.RequestId,
-            nameof(AssistanceRequestStatus.Accepted),
+            AssistanceRequestStatus.Accepted,
             providerId: context.Message.ProviderId,
             ct: context.CancellationToken);
 
@@ -33,7 +34,7 @@ public sealed class RealtimeNotificationConsumer(IDispatchNotifier notifier) :
     {
         await notifier.NotifyRequestStatusChangedAsync(
             context.Message.RequestId,
-            nameof(AssistanceRequestStatus.NoProviderFound),
+            AssistanceRequestStatus.NoProviderFound,
             ct: context.CancellationToken);
 
         await notifier.NotifyOperatorNoProviderFoundAsync(
@@ -45,28 +46,27 @@ public sealed class RealtimeNotificationConsumer(IDispatchNotifier notifier) :
     public Task Consume(ConsumeContext<ServiceStartedEvent> context) =>
         notifier.NotifyRequestStatusChangedAsync(
             context.Message.RequestId,
-            nameof(AssistanceRequestStatus.InProgress),
+            AssistanceRequestStatus.InProgress,
             providerId: context.Message.ProviderId,
             ct: context.CancellationToken);
 
     public Task Consume(ConsumeContext<ServiceCompletedEvent> context) =>
         notifier.NotifyRequestStatusChangedAsync(
             context.Message.RequestId,
-            nameof(AssistanceRequestStatus.Completed),
+            AssistanceRequestStatus.Completed,
             providerId: context.Message.ProviderId,
-            finalAmount: context.Message.FinalAmount,
-            currency: context.Message.Currency,
+            finalPrice: Money.From(context.Message.FinalAmount, context.Message.Currency),
             ct: context.CancellationToken);
 
     public Task Consume(ConsumeContext<AssistanceRequestCancelledEvent> context) =>
         notifier.NotifyRequestStatusChangedAsync(
             context.Message.RequestId,
-            nameof(AssistanceRequestStatus.Cancelled),
+            AssistanceRequestStatus.Cancelled,
             ct: context.CancellationToken);
 
     public Task Consume(ConsumeContext<ForceDispatchSearchEvent> context) =>
         notifier.NotifyRequestStatusChangedAsync(
             context.Message.RequestId,
-            nameof(AssistanceRequestStatus.Searching),
+            AssistanceRequestStatus.Searching,
             ct: context.CancellationToken);
 }

@@ -1,6 +1,7 @@
 using AssistanceDispatch.Application.Interfaces;
 using AssistanceDispatch.Application.Messaging;
 using AssistanceDispatch.Domain.ValueObjects;
+using AssistanceDispatch.Infrastructure.Messaging.Saga;
 using MassTransit;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using AssistanceDispatch.Application.Interfaces;
+using AssistanceDispatch.Domain.ValueObjects;
 using AssistanceDispatch.Infrastructure.Messaging;
 
 namespace AssistanceDispatch.Api.Endpoints;
@@ -48,12 +49,15 @@ internal static class InternalDispatchEndpoints
             InternalStatusNotice notice,
             CancellationToken ct) =>
         {
+            Money? finalPrice = notice.FinalAmount.HasValue && !string.IsNullOrWhiteSpace(notice.Currency)
+                ? Money.From(notice.FinalAmount.Value, notice.Currency)
+                : null;
+
             await notifier.NotifyRequestStatusChangedAsync(
                 notice.RequestId,
                 notice.Status,
                 notice.ProviderId,
-                notice.FinalAmount,
-                notice.Currency,
+                finalPrice,
                 ct);
             return Results.NoContent();
         });
