@@ -18,7 +18,8 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddInfrastructure(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        bool enableDispatchWorkers = true)
     {
         var connectionString = configuration.GetConnectionString("Default")
             ?? throw new InvalidOperationException("Connection string 'Default' is not configured.");
@@ -67,40 +68,58 @@ public static class DependencyInjection
         services.AddScoped<IEventPublisher, MassTransitEventPublisher>();
         services.AddSingleton<IServiceTariffProvider, DefaultServiceTariffProvider>();
 
-        services.AddQuartz();
-        services.AddQuartzHostedService(options => options.WaitForJobsToComplete = true);
+        if (enableDispatchWorkers)
+        {
+            services.AddQuartz();
+            services.AddQuartzHostedService(options => options.WaitForJobsToComplete = true);
+        }
 
         services.AddMassTransit(x =>
         {
             x.SetKebabCaseEndpointNameFormatter();
 
-            x.AddQuartzConsumers();
-            x.AddPublishMessageScheduler();
+            if (enableDispatchWorkers)
+            {
+                x.AddQuartzConsumers();
+                x.AddPublishMessageScheduler();
 
-            x.AddConsumer<DispatchRoundStartedConsumer>();
-            x.AddConsumer<NoProviderAvailableConsumer>();
-            x.AddConsumer<ProviderArrivalTimeoutConsumer>();
-            x.AddConsumer<RealtimeNotificationConsumer>();
+                x.AddConsumer<DispatchRoundStartedConsumer>();
+                x.AddConsumer<NoProviderAvailableConsumer>();
+                x.AddConsumer<ProviderArrivalTimeoutConsumer>();
+                x.AddConsumer<RealtimeNotificationConsumer>();
 
-            x.AddSagaStateMachine<DispatchStateMachine, DispatchState>()
-                .EntityFrameworkRepository(r =>
-                {
-                    r.ConcurrencyMode = ConcurrencyMode.Optimistic;
-                    r.ExistingDbContext<AppDbContext>();
-                    r.UsePostgres();
-                });
+                x.AddSagaStateMachine<DispatchStateMachine, DispatchState>()
+                    .EntityFrameworkRepository(r =>
+                    {
+                        r.ConcurrencyMode = ConcurrencyMode.Optimistic;
+                        r.ExistingDbContext<AppDbContext>();
+                        r.UsePostgres();
+                    });
+            }
 
             x.AddEntityFrameworkOutbox<AppDbContext>(o =>
             {
                 o.UsePostgres();
-                o.UseBusOutbox();
+
+                if (enableDispatchWorkers)
+                {
+                    o.UseBusOutbox();
+                }
+                else
+                {
+                    o.DisableInboxCleanupService();
+                    o.UseBusOutbox(b => b.DisableDeliveryService());
+                }
             });
 
             x.UsingRabbitMq((context, cfg) =>
             {
                 cfg.Host(new Uri(rabbitMqUri));
 
-                cfg.UsePublishMessageScheduler();
+                if (enableDispatchWorkers)
+                {
+                    cfg.UsePublishMessageScheduler();
+                }
 
                 cfg.UseMessageRetry(r => r.Exponential(
                     retryLimit: 5,

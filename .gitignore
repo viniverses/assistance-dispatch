@@ -3,8 +3,11 @@
 ##
 ## Get latest from `dotnet new gitignore`
 
-# dotenv files
+# dotenv and Vercel files
 .env
+.env*
+!.env.example
+.vercel/
 
 # User-specific files
 *.rsuser

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "daemons": {
+    "dispatch-worker": {
+      "root": ".",
+      "entrypoint": "tools/DispatchWorker/Dockerfile",
+      "instances": {
+        "gru1": 1
+      }
+    },
+    "provider-simulator": {
+      "root": ".",
+      "entrypoint": "tools/ProviderSimulator/Dockerfile",
+      "instances": {
+        "gru1": 1
+      }
+    }
+  }
+}

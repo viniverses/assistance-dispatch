@@ -11,6 +11,12 @@ using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var port = Environment.GetEnvironmentVariable("PORT");
+if (!string.IsNullOrWhiteSpace(port))
+{
+    builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+}
+
 builder.Services.AddApiOpenApi();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();
@@ -21,8 +27,14 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("Frontend", policy =>
     {
+        var configuredOrigins = builder.Configuration["Frontend:Origins"];
+        var frontendOrigins = (string.IsNullOrWhiteSpace(configuredOrigins) ? "http://localhost:3000" : configuredOrigins)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(origin => origin.TrimEnd('/'))
+            .ToArray();
+
         policy
-            .WithOrigins("http://localhost:3000")
+            .WithOrigins(frontendOrigins)
             .AllowAnyHeader()
             .AllowAnyMethod()
             .AllowCredentials();
@@ -33,7 +45,8 @@ builder.Services.AddHealthChecks()
     .AddCheck<PostgresHealthCheck>("postgres");
 
 builder.Services.AddApplication();
-builder.Services.AddInfrastructure(builder.Configuration);
+var externalDispatchWorker = builder.Configuration.GetValue<bool>("DispatchWorker:External");
+builder.Services.AddInfrastructure(builder.Configuration, enableDispatchWorkers: !externalDispatchWorker);
 
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
@@ -56,11 +69,19 @@ if (app.Environment.IsDevelopment())
     });
 }
 
-app.UseHttpsRedirection();
+if (app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
+
 app.UseCors("Frontend");
 
 app.MapHealthChecks("/health");
 app.MapHub<DispatchHub>("/hubs/dispatch");
+if (externalDispatchWorker)
+{
+    app.MapInternalDispatchEndpoints();
+}
 app.MapPricingEndpoints();
 app.MapAssistanceRequestEndpoints();
 app.MapProviderEndpoints();
