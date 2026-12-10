@@ -29,9 +29,10 @@ public sealed class ProviderArrivalTimeoutConsumer(
         provider?.ReleaseRequest(request.Id);
 
         request.ReopenSearch();
+        await unitOfWork.SaveChangesAsync(context.CancellationToken);
 
-        // Publish ForceDispatchSearchEvent inside the consumer outbox so the DB commits Searching
-        // before Round 1 offers are dispatched and real-time clients are notified.
+        // Publish ForceDispatchSearchEvent after saving so the DB is already Searching
+        // (and within the same DB transaction when EF Core Consumer Outbox is active).
         await context.Publish(
             new ForceDispatchSearchEvent(
                 request.Id,
@@ -41,8 +42,6 @@ public sealed class ProviderArrivalTimeoutConsumer(
                 timeProvider.GetUtcNow(),
                 ExcludedProviderId: context.Message.ProviderId),
             context.CancellationToken);
-
-        await unitOfWork.SaveChangesAsync(context.CancellationToken);
 
         logger.LogWarning(
             "Arrival timeout expired for request {RequestId} (provider {ProviderId}). Reopened search.",

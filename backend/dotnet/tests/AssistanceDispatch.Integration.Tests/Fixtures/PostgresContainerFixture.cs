@@ -28,10 +28,30 @@ public sealed class PostgresContainerFixture : IAsyncLifetime
         await _container.DisposeAsync();
     }
 
+    public async Task ResetDatabaseAsync()
+    {
+        await using var dbContext = CreateDbContext();
+        await dbContext.Database.ExecuteSqlRawAsync(
+            """
+            TRUNCATE TABLE
+                assistance_requests,
+                providers,
+                dispatch_states,
+                "InboxState",
+                "OutboxMessage",
+                "OutboxState"
+            RESTART IDENTITY CASCADE;
+            """);
+    }
+
     public AppDbContext CreateDbContext()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseNpgsql(ConnectionString, npgsql => npgsql.UseNetTopologySuite())
+            .UseNpgsql(ConnectionString, npgsql =>
+            {
+                npgsql.UseNetTopologySuite();
+                npgsql.EnableRetryOnFailure();
+            })
             .Options;
 
         return new AppDbContext(options);

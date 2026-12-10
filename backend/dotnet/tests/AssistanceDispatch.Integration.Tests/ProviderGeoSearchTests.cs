@@ -17,11 +17,12 @@ public class ProviderGeoSearchTests(PostgresContainerFixture fixture)
     private static readonly Location MediumPoint = Location.Create(-23.626111, -46.656389);
 
     [Fact]
-    public async Task FindEligibleWithinRadius_ShouldRespectRadiusFreshnessServiceAndExclusions()
+    public async Task FindEligibleWithinRadius_ShouldRespectRadiusFreshnessServiceExclusionsOrderingAndLimit()
     {
+        await fixture.ResetDatabaseAsync();
         var now = DateTimeOffset.UtcNow;
 
-        var nearEligible = Provider.Create("Near Eligible", [ServiceType.TowTruck]);
+        var nearEligible = Provider.Create("Near Eligible", [ServiceType.TowTruck, ServiceType.Flatbed]);
         nearEligible.SetAvailability(true);
         nearEligible.UpdateLocation(NearPoint, now.AddSeconds(-30));
 
@@ -77,7 +78,7 @@ public class ProviderGeoSearchTests(PostgresContainerFixture fixture)
         var repository = new ProviderRepository(queryDb);
         var freshnessCutoff = now.AddMinutes(-2);
 
-        // Round 1: 5 km -> only nearEligible
+        // Round 1: 5 km -> exactly nearEligible
         var round1 = await repository.FindEligibleWithinRadiusAsync(
             Origin,
             Radius.FromKilometers(5m),
@@ -85,14 +86,32 @@ public class ProviderGeoSearchTests(PostgresContainerFixture fixture)
             freshnessCutoff,
             excludedProviderIds: []);
 
-        Assert.Contains(round1, p => p.Id == nearEligible.Id);
-        Assert.DoesNotContain(round1, p => p.Id == mediumEligible.Id);
-        Assert.DoesNotContain(round1, p => p.Id == staleLocation.Id);
-        Assert.DoesNotContain(round1, p => p.Id == wrongService.Id);
-        Assert.DoesNotContain(round1, p => p.Id == busyProvider.Id);
-        Assert.DoesNotContain(round1, p => p.Id == offlineProvider.Id);
+        Assert.Single(round1);
+        Assert.Equal(nearEligible.Id, round1[0].Id);
 
-        // Round 2: 15 km excluding nearEligible (RN-04) -> only mediumEligible
+        // 15 km without exclusions -> ordered closest first: nearEligible, then mediumEligible
+        var allIn15Km = await repository.FindEligibleWithinRadiusAsync(
+            Origin,
+            Radius.FromKilometers(15m),
+            ServiceType.TowTruck,
+            freshnessCutoff,
+            excludedProviderIds: []);
+
+        Assert.Equal([nearEligible.Id, mediumEligible.Id], allIn15Km.Select(p => p.Id).ToArray());
+
+        // Limit = 1 -> only the closest provider
+        var limited = await repository.FindEligibleWithinRadiusAsync(
+            Origin,
+            Radius.FromKilometers(15m),
+            ServiceType.TowTruck,
+            freshnessCutoff,
+            excludedProviderIds: [],
+            maxResults: 1);
+
+        Assert.Single(limited);
+        Assert.Equal(nearEligible.Id, limited[0].Id);
+
+        // Round 2: 15 km excluding nearEligible (RN-04) -> exactly mediumEligible
         var round2 = await repository.FindEligibleWithinRadiusAsync(
             Origin,
             Radius.FromKilometers(15m),
@@ -100,7 +119,7 @@ public class ProviderGeoSearchTests(PostgresContainerFixture fixture)
             freshnessCutoff,
             excludedProviderIds: [nearEligible.Id]);
 
-        Assert.DoesNotContain(round2, p => p.Id == nearEligible.Id);
-        Assert.Contains(round2, p => p.Id == mediumEligible.Id);
+        Assert.Single(round2);
+        Assert.Equal(mediumEligible.Id, round2[0].Id);
     }
 }

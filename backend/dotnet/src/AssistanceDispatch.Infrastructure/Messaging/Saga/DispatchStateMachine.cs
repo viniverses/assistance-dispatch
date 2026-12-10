@@ -60,7 +60,10 @@ public sealed class DispatchStateMachine : MassTransitStateMachine<DispatchState
             s.Delay = TimeSpan.FromSeconds(options.RoundTimeoutSeconds);
             s.Received = r =>
             {
-                r.CorrelateById(ctx => ctx.Message.RequestId);
+                r.CorrelateBy((saga, ctx) =>
+                    saga.CorrelationId == ctx.Message.RequestId &&
+                    saga.CurrentRound + 1 == ctx.Message.RoundNumber);
+                r.SelectId(ctx => ctx.Message.RequestId);
                 r.OnMissingInstance(m => m.Discard());
             };
         });
@@ -110,7 +113,7 @@ public sealed class DispatchStateMachine : MassTransitStateMachine<DispatchState
                 {
                     if (!ctx.Saga.NotifiedProviderIds.Contains(ctx.Message.ProviderId))
                     {
-                        ctx.Saga.NotifiedProviderIds.Add(ctx.Message.ProviderId);
+                        ctx.Saga.NotifiedProviderIds = [.. ctx.Saga.NotifiedProviderIds, ctx.Message.ProviderId];
                     }
                 }),
 
@@ -120,7 +123,7 @@ public sealed class DispatchStateMachine : MassTransitStateMachine<DispatchState
                     // Offer remains open for other eligible providers until accepted or round timeout expires.
                 }),
 
-            When(RoundTimeout.Received, ctx => ctx.Message.RoundNumber == ctx.Saga.CurrentRound + 1)
+            When(RoundTimeout.Received)
                 .Publish(ctx => new OfferExpiredEvent(
                     ctx.Saga.CorrelationId,
                     ctx.Message.RoundNumber,
@@ -145,9 +148,6 @@ public sealed class DispatchStateMachine : MassTransitStateMachine<DispatchState
                             ctx.Saga.CorrelationId,
                             DateTimeOffset.UtcNow))
                         .Finalize()),
-
-            When(RoundTimeout.Received, ctx => ctx.Message.RoundNumber != ctx.Saga.CurrentRound + 1)
-                .Then(_ => { /* Ignore stale round timeout from an earlier search attempt. */ }),
 
             When(RequestAccepted)
                 .Unschedule(RoundTimeout)

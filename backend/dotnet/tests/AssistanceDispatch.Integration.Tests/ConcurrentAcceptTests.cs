@@ -18,6 +18,7 @@ public class ConcurrentAcceptTests(PostgresContainerFixture fixture)
     [Fact]
     public async Task Accept_WhenMultipleProvidersCompeteConcurrently_ShouldAllowOnlyOneWinner()
     {
+        await fixture.ResetDatabaseAsync();
         var now = DateTimeOffset.UtcNow;
         var request = AssistanceRequest.Create(
             Guid.CreateVersion7(),
@@ -46,9 +47,11 @@ public class ConcurrentAcceptTests(PostgresContainerFixture fixture)
             await setupDb.SaveChangesAsync();
         }
 
-        // Act: 5 providers attempt to accept the same request simultaneously on separate DbContexts
+        var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
         var tasks = providers.Select(async provider =>
         {
+            await startGate.Task;
             await using var db = fixture.CreateDbContext();
             var useCase = new AcceptAssistanceRequestUseCase(
                 new AssistanceRequestRepository(db),
@@ -58,11 +61,11 @@ public class ConcurrentAcceptTests(PostgresContainerFixture fixture)
                 TimeProvider.System);
 
             return (provider.Id, Result: await useCase.ExecuteAsync(new AcceptAssistanceRequestCommand(request.Id, provider.Id)));
-        });
+        }).ToArray();
 
+        startGate.SetResult();
         var outcomes = await Task.WhenAll(tasks);
 
-        // Assert: exactly 1 winner and 4 rejected with Accepted = false
         var winners = outcomes.Where(o => o.Result.Accepted).ToList();
         var losers = outcomes.Where(o => !o.Result.Accepted).ToList();
 
@@ -86,6 +89,7 @@ public class ConcurrentAcceptTests(PostgresContainerFixture fixture)
     [Fact]
     public async Task Accept_WhenSameProviderCompetesForTwoRequestsConcurrently_ShouldAcceptOnlyOne()
     {
+        await fixture.ResetDatabaseAsync();
         var now = DateTimeOffset.UtcNow;
         var requestA = AssistanceRequest.Create(Guid.CreateVersion7(), ServiceType.TowTruck, Origin, null, Vehicle, Money.From(100m), now);
         requestA.Confirm();
@@ -103,9 +107,11 @@ public class ConcurrentAcceptTests(PostgresContainerFixture fixture)
             await setupDb.SaveChangesAsync();
         }
 
+        var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var requestIds = new[] { requestA.Id, requestB.Id };
         var tasks = requestIds.Select(async requestId =>
         {
+            await startGate.Task;
             await using var db = fixture.CreateDbContext();
             var useCase = new AcceptAssistanceRequestUseCase(
                 new AssistanceRequestRepository(db),
@@ -119,12 +125,13 @@ public class ConcurrentAcceptTests(PostgresContainerFixture fixture)
                 var result = await useCase.ExecuteAsync(new AcceptAssistanceRequestCommand(requestId, provider.Id));
                 return result.Accepted;
             }
-            catch (DomainException)
+            catch (ConflictException)
             {
                 return false;
             }
-        });
+        }).ToArray();
 
+        startGate.SetResult();
         var results = await Task.WhenAll(tasks);
 
         Assert.Equal(1, results.Count(r => r));
@@ -138,5 +145,106 @@ public class ConcurrentAcceptTests(PostgresContainerFixture fixture)
 
         Assert.Equal(1, savedRequests.Count(r => r.Status == AssistanceRequestStatus.Accepted));
         Assert.Equal(1, savedRequests.Count(r => r.Status == AssistanceRequestStatus.Searching));
+    }
+
+    [Fact]
+    public async Task Accept_WhenProviderOfflineOrUnsupportedService_ShouldRejectAndLeaveRequestSearching()
+    {
+        await fixture.ResetDatabaseAsync();
+        var now = DateTimeOffset.UtcNow;
+        var request = AssistanceRequest.Create(Guid.CreateVersion7(), ServiceType.TowTruck, Origin, null, Vehicle, Money.From(100m), now);
+        request.Confirm();
+
+        var offlineProvider = Provider.Create("Offline Tow", [ServiceType.TowTruck]);
+        var taxiProvider = Provider.Create("Online Taxi", [ServiceType.Taxi]);
+        taxiProvider.SetAvailability(true);
+        taxiProvider.UpdateLocation(Origin, now);
+
+        await using (var setupDb = fixture.CreateDbContext())
+        {
+            setupDb.AssistanceRequests.Add(request);
+            setupDb.Providers.AddRange(offlineProvider, taxiProvider);
+            await setupDb.SaveChangesAsync();
+        }
+
+        await using (var db1 = fixture.CreateDbContext())
+        {
+            var useCase = new AcceptAssistanceRequestUseCase(
+                new AssistanceRequestRepository(db1),
+                new ProviderRepository(db1),
+                new NoOpEventPublisher(),
+                db1,
+                TimeProvider.System);
+
+            await Assert.ThrowsAsync<DomainException>(() =>
+                useCase.ExecuteAsync(new AcceptAssistanceRequestCommand(request.Id, offlineProvider.Id)));
+        }
+
+        await using (var db2 = fixture.CreateDbContext())
+        {
+            var useCase = new AcceptAssistanceRequestUseCase(
+                new AssistanceRequestRepository(db2),
+                new ProviderRepository(db2),
+                new NoOpEventPublisher(),
+                db2,
+                TimeProvider.System);
+
+            await Assert.ThrowsAsync<DomainException>(() =>
+                useCase.ExecuteAsync(new AcceptAssistanceRequestCommand(request.Id, taxiProvider.Id)));
+        }
+
+        await using var verifyDb = fixture.CreateDbContext();
+        var savedRequest = await verifyDb.AssistanceRequests.AsNoTracking().SingleAsync(r => r.Id == request.Id);
+        Assert.Equal(AssistanceRequestStatus.Searching, savedRequest.Status);
+        Assert.Null(savedRequest.AcceptedProviderId);
+    }
+
+    [Fact]
+    public async Task OptimisticConcurrency_WhenRequestAcceptedBeforeStaleCancelSaves_ShouldThrowConcurrencyException()
+    {
+        await fixture.ResetDatabaseAsync();
+        var now = DateTimeOffset.UtcNow;
+        var request = AssistanceRequest.Create(Guid.CreateVersion7(), ServiceType.TowTruck, Origin, null, Vehicle, Money.From(100m), now);
+        request.Confirm();
+
+        var provider = Provider.Create("Provider One", [ServiceType.TowTruck]);
+        provider.SetAvailability(true);
+        provider.UpdateLocation(Origin, now);
+
+        await using (var setupDb = fixture.CreateDbContext())
+        {
+            setupDb.AssistanceRequests.Add(request);
+            setupDb.Providers.Add(provider);
+            await setupDb.SaveChangesAsync();
+        }
+
+        // Context A loads request while still Searching
+        await using var cancelDb = fixture.CreateDbContext();
+        var staleRequest = await new AssistanceRequestRepository(cancelDb).GetByIdAsync(request.Id);
+        Assert.NotNull(staleRequest);
+
+        // Context B accepts the request atomically in between
+        await using (var acceptDb = fixture.CreateDbContext())
+        {
+            var acceptUseCase = new AcceptAssistanceRequestUseCase(
+                new AssistanceRequestRepository(acceptDb),
+                new ProviderRepository(acceptDb),
+                new NoOpEventPublisher(),
+                acceptDb,
+                TimeProvider.System);
+
+            var acceptResult = await acceptUseCase.ExecuteAsync(new AcceptAssistanceRequestCommand(request.Id, provider.Id));
+            Assert.True(acceptResult.Accepted);
+        }
+
+        // Context A attempts to persist Cancel with stale xmin -> must fail instead of stranding provider!
+        staleRequest.Cancel(now.AddSeconds(5), "Stale cancel");
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => cancelDb.SaveChangesAsync());
+
+        await using var verifyDb = fixture.CreateDbContext();
+        var savedRequest = await verifyDb.AssistanceRequests.AsNoTracking().SingleAsync(r => r.Id == request.Id);
+        var savedProvider = await verifyDb.Providers.AsNoTracking().SingleAsync(p => p.Id == provider.Id);
+        Assert.Equal(AssistanceRequestStatus.Accepted, savedRequest.Status);
+        Assert.Equal(request.Id, savedProvider.ActiveRequestId);
     }
 }
