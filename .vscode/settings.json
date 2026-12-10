@@ -3,5 +3,6 @@
     "editor.formatOnSave": true,
     "editor.defaultFormatter": "ms-dotnettools.csharp"
   },
-  "dotnet.formatting.organizeImportsOnFormat": true
+  "dotnet.formatting.organizeImportsOnFormat": true,
+  "dotnet.defaultSolution": "backend/dotnet/AssistanceDispatch.slnx"
 }
