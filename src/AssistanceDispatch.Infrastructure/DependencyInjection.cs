@@ -80,6 +80,7 @@ public static class DependencyInjection
             x.AddConsumer<DispatchRoundStartedConsumer>();
             x.AddConsumer<NoProviderAvailableConsumer>();
             x.AddConsumer<ProviderArrivalTimeoutConsumer>();
+            x.AddConsumer<RealtimeNotificationConsumer>();
 
             x.AddSagaStateMachine<DispatchStateMachine, DispatchState>()
                 .EntityFrameworkRepository(r =>

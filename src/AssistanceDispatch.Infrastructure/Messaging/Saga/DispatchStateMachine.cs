@@ -15,6 +15,7 @@ public sealed class DispatchStateMachine : MassTransitStateMachine<DispatchState
     public Event<AssistanceRequestAcceptedEvent> RequestAccepted { get; private set; } = null!;
     public Event<ServiceStartedEvent> ServiceStarted { get; private set; } = null!;
     public Event<AssistanceRequestCancelledEvent> RequestCancelled { get; private set; } = null!;
+    public Event<ForceDispatchSearchEvent> ForceDispatchSearch { get; private set; } = null!;
 
     public Schedule<DispatchState, DispatchRoundTimeoutEvent> RoundTimeout { get; private set; } = null!;
     public Schedule<DispatchState, ProviderArrivalTimeoutEvent> ArrivalTimeout { get; private set; } = null!;
@@ -32,6 +33,7 @@ public sealed class DispatchStateMachine : MassTransitStateMachine<DispatchState
         Event(() => RequestAccepted, x => x.CorrelateById(ctx => ctx.Message.RequestId));
         Event(() => ServiceStarted, x => x.CorrelateById(ctx => ctx.Message.RequestId));
         Event(() => RequestCancelled, x => x.CorrelateById(ctx => ctx.Message.RequestId));
+        Event(() => ForceDispatchSearch, x => x.CorrelateById(ctx => ctx.Message.RequestId));
 
         Schedule(() => RoundTimeout, x => x.RoundTimeoutTokenId, s =>
         {
@@ -53,6 +55,27 @@ public sealed class DispatchStateMachine : MassTransitStateMachine<DispatchState
                     ctx.Saga.OriginLatitude = ctx.Message.OriginLatitude;
                     ctx.Saga.OriginLongitude = ctx.Message.OriginLongitude;
                     ctx.Saga.CurrentRound = 0;
+                    ctx.Saga.NotifiedProviderIds = [];
+                })
+                .Publish(ctx => new DispatchRoundStartedEvent(
+                    ctx.Saga.CorrelationId,
+                    RoundNumber: 1,
+                    RadiusKilometers: radii[0],
+                    ctx.Saga.ServiceType,
+                    ctx.Saga.OriginLatitude,
+                    ctx.Saga.OriginLongitude,
+                    ctx.Saga.NotifiedProviderIds.ToArray()))
+                .Schedule(RoundTimeout, ctx => new DispatchRoundTimeoutEvent(ctx.Saga.CorrelationId, RoundNumber: 1))
+                .TransitionTo(Searching),
+
+            When(ForceDispatchSearch)
+                .Then(ctx =>
+                {
+                    ctx.Saga.ServiceType = ctx.Message.ServiceType;
+                    ctx.Saga.OriginLatitude = ctx.Message.OriginLatitude;
+                    ctx.Saga.OriginLongitude = ctx.Message.OriginLongitude;
+                    ctx.Saga.CurrentRound = 0;
+                    ctx.Saga.AcceptedProviderId = null;
                     ctx.Saga.NotifiedProviderIds = [];
                 })
                 .Publish(ctx => new DispatchRoundStartedEvent(
@@ -128,6 +151,25 @@ public sealed class DispatchStateMachine : MassTransitStateMachine<DispatchState
             When(RequestCancelled)
                 .Unschedule(ArrivalTimeout)
                 .Finalize(),
+
+            When(ForceDispatchSearch)
+                .Unschedule(ArrivalTimeout)
+                .Then(ctx =>
+                {
+                    ctx.Saga.AcceptedProviderId = null;
+                    ctx.Saga.CurrentRound = 0;
+                    ctx.Saga.NotifiedProviderIds = [];
+                })
+                .Publish(ctx => new DispatchRoundStartedEvent(
+                    ctx.Saga.CorrelationId,
+                    RoundNumber: 1,
+                    RadiusKilometers: radii[0],
+                    ctx.Saga.ServiceType,
+                    ctx.Saga.OriginLatitude,
+                    ctx.Saga.OriginLongitude,
+                    ctx.Saga.NotifiedProviderIds.ToArray()))
+                .Schedule(RoundTimeout, ctx => new DispatchRoundTimeoutEvent(ctx.Saga.CorrelationId, RoundNumber: 1))
+                .TransitionTo(Searching),
 
             When(ArrivalTimeout.Received)
                 .Then(ctx =>

@@ -1,8 +1,11 @@
 using System.Text.Json.Serialization;
 using AssistanceDispatch.Api.Endpoints;
+using AssistanceDispatch.Api.Health;
+using AssistanceDispatch.Api.Hubs;
 using AssistanceDispatch.Api.Middleware;
 using AssistanceDispatch.Api.OpenApi;
 using AssistanceDispatch.Application;
+using AssistanceDispatch.Application.Interfaces;
 using AssistanceDispatch.Infrastructure;
 using Scalar.AspNetCore;
 
@@ -11,6 +14,12 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddApiOpenApi();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<IDispatchNotifier, SignalRDispatchNotifier>();
+
+builder.Services.AddHealthChecks()
+    .AddCheck<PostgresHealthCheck>("postgres");
+
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 
@@ -37,6 +46,8 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
+app.MapHealthChecks("/health");
+app.MapHub<DispatchHub>("/hubs/dispatch");
 app.MapPricingEndpoints();
 app.MapAssistanceRequestEndpoints();
 app.MapProviderEndpoints();

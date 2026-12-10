@@ -73,4 +73,7 @@ public sealed record ProviderArrivalTimeoutEvent(
 
 public sealed record ForceDispatchSearchEvent(
     Guid RequestId,
+    ServiceType ServiceType,
+    double OriginLatitude,
+    double OriginLongitude,
     DateTimeOffset RequestedAt);

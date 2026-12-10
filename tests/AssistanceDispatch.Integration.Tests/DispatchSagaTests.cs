@@ -79,6 +79,42 @@ public class DispatchSagaTests(PostgresContainerFixture fixture)
     }
 
     [Fact]
+    public async Task DispatchSaga_WhenOperatorForcesNewSearch_ShouldRestartAtRoundOne()
+    {
+        await using var provider = new ServiceCollection()
+            .Configure<DispatchOptions>(o =>
+            {
+                o.RoundRadiiKm = [5m, 10m];
+                o.RoundTimeoutSeconds = 300;
+            })
+            .AddMassTransitTestHarness(x =>
+            {
+                x.AddDelayedMessageScheduler();
+                x.AddSagaStateMachine<DispatchStateMachine, DispatchState>();
+                x.UsingInMemory((context, cfg) =>
+                {
+                    cfg.UseDelayedMessageScheduler();
+                    cfg.ConfigureEndpoints(context);
+                });
+            })
+            .BuildServiceProvider(true);
+
+        var harness = provider.GetRequiredService<ITestHarness>();
+        await harness.Start();
+
+        var requestId = Guid.CreateVersion7();
+
+        await harness.Bus.Publish(new ForceDispatchSearchEvent(
+            requestId, ServiceType.TowTruck, -23.55052, -46.633308, DateTimeOffset.UtcNow));
+
+        Assert.True(await harness.Published.Any<DispatchRoundStartedEvent>(x =>
+            x.Context.Message.RequestId == requestId &&
+            x.Context.Message.RoundNumber == 1 &&
+            x.Context.Message.RadiusKilometers == 5m &&
+            x.Context.Message.ExcludedProviderIds.Count == 0));
+    }
+
+    [Fact]
     public async Task NoProviderAvailableConsumer_WhenDeliveredTwice_ShouldBeIdempotent()
     {
         var request = AssistanceRequest.Create(

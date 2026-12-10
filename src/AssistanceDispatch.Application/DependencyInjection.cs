@@ -21,6 +21,7 @@ public static class DependencyInjection
         services.AddScoped<StartServiceUseCase>();
         services.AddScoped<CompleteServiceUseCase>();
         services.AddScoped<CancelAssistanceRequestUseCase>();
+        services.AddScoped<ReopenSearchUseCase>();
         services.AddScoped<RegisterProviderUseCase>();
         services.AddScoped<UpdateProviderAvailabilityUseCase>();
         services.AddScoped<UpdateProviderLocationUseCase>();

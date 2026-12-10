@@ -214,6 +214,21 @@ internal static class AssistanceRequestEndpoints
         .Produces(StatusCodes.Status204NoContent)
         .Produces<ProblemDetails>(StatusCodes.Status422UnprocessableEntity);
 
+        group.MapPost("/{id:guid}/reopen-search", async (
+            [Description("Unique identifier of the assistance request to reopen search for.")] Guid id,
+            ReopenSearchUseCase useCase,
+            CancellationToken ct) =>
+        {
+            await useCase.ExecuteAsync(new ReopenSearchCommand(id), ct);
+            return Results.NoContent();
+        })
+        .WithName("ReopenAssistanceRequestSearch")
+        .WithSummary("Force a new dispatch search round (operator action)")
+        .WithDescription(
+            "Transitions a request from NoProviderFound or Accepted back to Searching, releases any previously assigned provider, and restarts expanding-radius dispatch rounds.")
+        .Produces(StatusCodes.Status204NoContent)
+        .Produces<ProblemDetails>(StatusCodes.Status422UnprocessableEntity);
+
         return app;
     }
 }
