@@ -60,6 +60,11 @@ namespace AssistanceDispatch.Infrastructure.Persistence.Migrations
                         .HasColumnType("geography (point, 4326)")
                         .HasColumnName("destination");
 
+                    b.Property<string>("DestinationAddress")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("destination_address");
+
                     b.Property<Guid>("InsuredId")
                         .HasColumnType("uuid")
                         .HasColumnName("insured_id");
@@ -68,6 +73,11 @@ namespace AssistanceDispatch.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("geography (point, 4326)")
                         .HasColumnName("origin");
+
+                    b.Property<string>("OriginAddress")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("origin_address");
 
                     b.Property<int>("ServiceType")
                         .HasColumnType("integer")
@@ -146,6 +156,11 @@ namespace AssistanceDispatch.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
+
+                    b.Property<string>("PhoneNumber")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("phone_number");
 
                     b.Property<int[]>("_supportedServices")
                         .IsRequired()

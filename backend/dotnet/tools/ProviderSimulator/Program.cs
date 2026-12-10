@@ -21,10 +21,10 @@ using var http = new HttpClient { BaseAddress = new Uri(baseUrl) };
 
 var seeds = new[]
 {
-    new ProviderSeed("Carlos Tow (Near ~2.5km)", ["TowTruck", "Flatbed"], -23.561414, -46.6558819, AcceptChance: 0.75),
-    new ProviderSeed("Ana Tow (Near ~3.0km)", ["TowTruck"], -23.5355, -46.6500, AcceptChance: 0.75),
-    new ProviderSeed("Bruno Flatbed (Mid ~9.5km)", ["TowTruck", "Flatbed"], -23.626111, -46.656389, AcceptChance: 0.90),
-    new ProviderSeed("Diana Taxi (Near ~2.0km)", ["Taxi"], -23.5450, -46.6480, AcceptChance: 0.85)
+    new ProviderSeed("Carlos Tow (Near ~2.5km)", "+55 (11) 98742-1045", ["TowTruck", "Flatbed"], -23.561414, -46.6558819, AcceptChance: 0.75),
+    new ProviderSeed("Ana Tow (Near ~3.0km)", "+55 (11) 99123-4480", ["TowTruck"], -23.5355, -46.6500, AcceptChance: 0.75),
+    new ProviderSeed("Bruno Flatbed (Mid ~9.5km)", "+55 (11) 97415-8821", ["TowTruck", "Flatbed"], -23.626111, -46.656389, AcceptChance: 0.90),
+    new ProviderSeed("Diana Taxi (Near ~2.0km)", "+55 (11) 96330-2219", ["Taxi"], -23.5450, -46.6480, AcceptChance: 0.85)
 };
 
 var simulatedProviders = new Dictionary<Guid, SimulatedProvider>();
@@ -34,7 +34,7 @@ foreach (var seed in seeds)
 {
     var registerResponse = await http.PostAsJsonAsync(
         "/api/providers",
-        new { name = seed.Name, supportedServices = seed.Services },
+        new { name = seed.Name, phoneNumber = seed.PhoneNumber, supportedServices = seed.Services },
         cts.Token);
 
     registerResponse.EnsureSuccessStatusCode();
@@ -213,7 +213,7 @@ static async Task HandleOfferAsync(
     }
 }
 
-sealed record ProviderSeed(string Name, string[] Services, double Latitude, double Longitude, double AcceptChance);
+sealed record ProviderSeed(string Name, string PhoneNumber, string[] Services, double Latitude, double Longitude, double AcceptChance);
 sealed record RegisterProviderDto(Guid ProviderId, string Name, bool IsAvailable);
 
 sealed class SimulatedProvider(Guid id, string name, double latitude, double longitude, double acceptChance)

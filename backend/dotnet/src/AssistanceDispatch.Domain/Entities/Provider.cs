@@ -12,6 +12,7 @@ public sealed class Provider
 
     public Guid Id { get; private set; }
     public string Name { get; private set; } = string.Empty;
+    public string? PhoneNumber { get; private set; }
     public bool IsAvailable { get; private set; }
     public Guid? ActiveRequestId { get; private set; }
     public Location? LastLocation { get; private set; }
@@ -23,7 +24,10 @@ public sealed class Provider
     {
     }
 
-    public static Provider Create(string name, IEnumerable<ServiceType> supportedServices)
+    public static Provider Create(
+        string name,
+        IEnumerable<ServiceType> supportedServices,
+        string? phoneNumber = null)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
@@ -50,6 +54,7 @@ public sealed class Provider
         {
             Id = Guid.CreateVersion7(),
             Name = name.Trim(),
+            PhoneNumber = string.IsNullOrWhiteSpace(phoneNumber) ? null : phoneNumber.Trim(),
             IsAvailable = false
         };
 

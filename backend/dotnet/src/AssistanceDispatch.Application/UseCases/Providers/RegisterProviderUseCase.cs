@@ -6,7 +6,8 @@ namespace AssistanceDispatch.Application.UseCases.Providers;
 
 public sealed record RegisterProviderCommand(
     string Name,
-    IReadOnlyCollection<ServiceType> SupportedServices);
+    IReadOnlyCollection<ServiceType> SupportedServices,
+    string? PhoneNumber = null);
 
 public sealed record RegisterProviderResult(
     Guid ProviderId,
@@ -21,7 +22,7 @@ public sealed class RegisterProviderUseCase(
         RegisterProviderCommand command,
         CancellationToken ct = default)
     {
-        var provider = Provider.Create(command.Name, command.SupportedServices);
+        var provider = Provider.Create(command.Name, command.SupportedServices, command.PhoneNumber);
 
         await providerRepository.AddAsync(provider, ct);
         await unitOfWork.SaveChangesAsync(ct);

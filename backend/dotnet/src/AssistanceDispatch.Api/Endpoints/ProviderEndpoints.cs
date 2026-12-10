@@ -20,6 +20,7 @@ internal sealed record UpdateLocationBody(
 internal sealed record ProviderResponse(
     Guid Id,
     string Name,
+    string? PhoneNumber,
     bool IsAvailable,
     Guid? ActiveRequestId,
     double? LastLatitude,
@@ -30,6 +31,7 @@ internal sealed record ProviderResponse(
     public static ProviderResponse FromEntity(Provider provider) => new(
         provider.Id,
         provider.Name,
+        provider.PhoneNumber,
         provider.IsAvailable,
         provider.ActiveRequestId,
         provider.LastLocation?.Latitude,

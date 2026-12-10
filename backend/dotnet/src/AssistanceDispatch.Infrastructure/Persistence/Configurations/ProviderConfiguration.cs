@@ -18,6 +18,7 @@ internal sealed class ProviderConfiguration : IEntityTypeConfiguration<Provider>
         builder.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
 
         builder.Property(x => x.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
+        builder.Property(x => x.PhoneNumber).HasColumnName("phone_number").HasMaxLength(30);
         builder.Property(x => x.IsAvailable).HasColumnName("is_available").IsRequired();
         builder.Property(x => x.ActiveRequestId).HasColumnName("active_request_id");
 
