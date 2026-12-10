@@ -3,6 +3,7 @@ using AssistanceDispatch.Domain.Entities;
 using AssistanceDispatch.Domain.Enums;
 using AssistanceDispatch.Domain.Exceptions;
 using AssistanceDispatch.Domain.ValueObjects;
+using AssistanceDispatch.Infrastructure.Persistence;
 using AssistanceDispatch.Infrastructure.Persistence.Repositories;
 using AssistanceDispatch.Integration.Tests.Fixtures;
 using Microsoft.EntityFrameworkCore;
@@ -56,8 +57,7 @@ public class ConcurrentAcceptTests(PostgresContainerFixture fixture)
             var useCase = new AcceptAssistanceRequestUseCase(
                 new AssistanceRequestRepository(db),
                 new ProviderRepository(db),
-                new NoOpEventPublisher(),
-                db,
+                new EfCoreUnitOfWork(db, new NoOpEventPublisher()),
                 TimeProvider.System);
 
             return (provider.Id, Result: await useCase.ExecuteAsync(new AcceptAssistanceRequestCommand(request.Id, provider.Id)));
@@ -116,8 +116,7 @@ public class ConcurrentAcceptTests(PostgresContainerFixture fixture)
             var useCase = new AcceptAssistanceRequestUseCase(
                 new AssistanceRequestRepository(db),
                 new ProviderRepository(db),
-                new NoOpEventPublisher(),
-                db,
+                new EfCoreUnitOfWork(db, new NoOpEventPublisher()),
                 TimeProvider.System);
 
             try
@@ -172,8 +171,7 @@ public class ConcurrentAcceptTests(PostgresContainerFixture fixture)
             var useCase = new AcceptAssistanceRequestUseCase(
                 new AssistanceRequestRepository(db1),
                 new ProviderRepository(db1),
-                new NoOpEventPublisher(),
-                db1,
+                new EfCoreUnitOfWork(db1, new NoOpEventPublisher()),
                 TimeProvider.System);
 
             await Assert.ThrowsAsync<DomainException>(() =>
@@ -185,8 +183,7 @@ public class ConcurrentAcceptTests(PostgresContainerFixture fixture)
             var useCase = new AcceptAssistanceRequestUseCase(
                 new AssistanceRequestRepository(db2),
                 new ProviderRepository(db2),
-                new NoOpEventPublisher(),
-                db2,
+                new EfCoreUnitOfWork(db2, new NoOpEventPublisher()),
                 TimeProvider.System);
 
             await Assert.ThrowsAsync<DomainException>(() =>
@@ -229,8 +226,7 @@ public class ConcurrentAcceptTests(PostgresContainerFixture fixture)
             var acceptUseCase = new AcceptAssistanceRequestUseCase(
                 new AssistanceRequestRepository(acceptDb),
                 new ProviderRepository(acceptDb),
-                new NoOpEventPublisher(),
-                acceptDb,
+                new EfCoreUnitOfWork(acceptDb, new NoOpEventPublisher()),
                 TimeProvider.System);
 
             var acceptResult = await acceptUseCase.ExecuteAsync(new AcceptAssistanceRequestCommand(request.Id, provider.Id));

@@ -9,7 +9,6 @@ public sealed record ReopenSearchCommand(Guid RequestId);
 public sealed class ReopenSearchUseCase(
     IAssistanceRequestRepository requestRepository,
     IProviderRepository providerRepository,
-    IEventPublisher eventPublisher,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider)
 {
@@ -30,7 +29,7 @@ public sealed class ReopenSearchUseCase(
             provider?.ReleaseRequest(request.Id);
         }
 
-        await eventPublisher.PublishAsync(
+        await unitOfWork.PublishAndSaveAsync(
             new ForceDispatchSearchEvent(
                 request.Id,
                 request.ServiceType,
@@ -38,7 +37,5 @@ public sealed class ReopenSearchUseCase(
                 request.Origin.Longitude,
                 timeProvider.GetUtcNow()),
             ct);
-
-        await unitOfWork.SaveChangesAsync(ct);
     }
 }

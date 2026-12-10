@@ -20,7 +20,6 @@ public sealed class CompleteServiceUseCase(
     IAssistanceRequestRepository requestRepository,
     IProviderRepository providerRepository,
     IServiceTariffProvider tariffProvider,
-    IEventPublisher eventPublisher,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider)
 {
@@ -48,7 +47,7 @@ public sealed class CompleteServiceUseCase(
         var provider = await providerRepository.GetByIdAsync(command.ProviderId, ct);
         provider?.ReleaseRequest(request.Id);
 
-        await eventPublisher.PublishAsync(
+        await unitOfWork.PublishAndSaveAsync(
             new ServiceCompletedEvent(
                 request.Id,
                 command.ProviderId,
@@ -56,8 +55,6 @@ public sealed class CompleteServiceUseCase(
                 finalPrice.Currency,
                 now),
             ct);
-
-        await unitOfWork.SaveChangesAsync(ct);
 
         return new CompleteServiceResult(request.Id, finalPrice.Amount, finalPrice.Currency);
     }

@@ -143,7 +143,10 @@ internal static class AssistanceRequestEndpoints
 
             return result.Accepted
                 ? Results.Ok(result)
-                : Results.Conflict(result);
+                : Results.Problem(
+                    title: "Offer no longer available",
+                    detail: result.Message,
+                    statusCode: StatusCodes.Status409Conflict);
         })
         .WithName("AcceptAssistanceRequest")
         .WithSummary("Atomically accept an assistance request")
@@ -152,7 +155,7 @@ internal static class AssistanceRequestEndpoints
             "Only one provider can succeed while the request is in Searching status; concurrent attempts receive 409 Conflict.")
         .Produces<AcceptAssistanceRequestResult>(StatusCodes.Status200OK)
         .Produces<ProblemDetails>(StatusCodes.Status404NotFound)
-        .Produces<AcceptAssistanceRequestResult>(StatusCodes.Status409Conflict)
+        .Produces<ProblemDetails>(StatusCodes.Status409Conflict)
         .Produces<ProblemDetails>(StatusCodes.Status422UnprocessableEntity);
 
         group.MapPost("/{id:guid}/decline", async (

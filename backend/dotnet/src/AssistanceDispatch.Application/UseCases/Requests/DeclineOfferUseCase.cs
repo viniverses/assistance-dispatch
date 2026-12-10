@@ -9,7 +9,6 @@ public sealed record DeclineOfferCommand(Guid RequestId, Guid ProviderId);
 public sealed class DeclineOfferUseCase(
     IAssistanceRequestRepository requestRepository,
     IProviderRepository providerRepository,
-    IEventPublisher eventPublisher,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider)
 {
@@ -35,10 +34,8 @@ public sealed class DeclineOfferUseCase(
 
         request.EnsureCanDeclineOffer();
 
-        await eventPublisher.PublishAsync(
+        await unitOfWork.PublishAndSaveAsync(
             new OfferDeclinedEvent(command.RequestId, command.ProviderId, timeProvider.GetUtcNow()),
             ct);
-
-        await unitOfWork.SaveChangesAsync(ct);
     }
 }

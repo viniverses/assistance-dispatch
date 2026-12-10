@@ -57,12 +57,11 @@ public class PricingAndCreateUseCaseTests
         var calculator = new FakeDistanceCalculator(12m);
         var tariffs = new FakeTariffProvider();
         var repo = new InMemoryRequestRepository();
-        var publisher = new FakeEventPublisher();
         var uow = new FakeUnitOfWork();
         var time = new FakeTimeProvider(Now);
 
         var useCase = new CreateAssistanceRequestUseCase(
-            new PriceEstimationService(calculator, tariffs), repo, publisher, uow, time);
+            new PriceEstimationService(calculator, tariffs), repo, uow, time);
 
         var result = await useCase.ExecuteAsync(new CreateAssistanceRequestCommand(
             Guid.CreateVersion7(),
@@ -75,7 +74,7 @@ public class PricingAndCreateUseCaseTests
         Assert.Equal(110m, result.EstimatedAmount);
         Assert.Equal("BRL", result.Currency);
         Assert.Single(repo.Items);
-        Assert.Single(publisher.Published);
+        Assert.Single(uow.Published);
         Assert.Equal(1, uow.SaveChangesCount);
     }
 
@@ -86,7 +85,6 @@ public class PricingAndCreateUseCaseTests
         var useCase = new CreateAssistanceRequestUseCase(
             new PriceEstimationService(calculator, new FakeTariffProvider()),
             new InMemoryRequestRepository(),
-            new FakeEventPublisher(),
             new FakeUnitOfWork(),
             new FakeTimeProvider(Now));
 
@@ -102,7 +100,6 @@ public class PricingAndCreateUseCaseTests
         var useCase = new CreateAssistanceRequestUseCase(
             new PriceEstimationService(new FakeDistanceCalculator(), new FakeTariffProvider()),
             new InMemoryRequestRepository(),
-            new FakeEventPublisher(),
             new FakeUnitOfWork(),
             new FakeTimeProvider(Now));
 
@@ -137,7 +134,6 @@ public class RequestLifecycleUseCaseTests
     {
         var reqRepo = new InMemoryRequestRepository();
         var provRepo = new InMemoryProviderRepository();
-        var publisher = new FakeEventPublisher();
         var uow = new FakeUnitOfWork();
         var time = new FakeTimeProvider(Now.AddSeconds(15));
 
@@ -146,12 +142,12 @@ public class RequestLifecycleUseCaseTests
         await reqRepo.AddAsync(request);
         await provRepo.AddAsync(provider);
 
-        var useCase = new AcceptAssistanceRequestUseCase(reqRepo, provRepo, publisher, uow, time);
+        var useCase = new AcceptAssistanceRequestUseCase(reqRepo, provRepo, uow, time);
         var result = await useCase.ExecuteAsync(new AcceptAssistanceRequestCommand(request.Id, provider.Id));
 
         Assert.True(result.Accepted);
         Assert.True(uow.LastTransaction.Committed);
-        Assert.Single(publisher.Published);
+        Assert.Single(uow.Published);
         Assert.Equal(provider.Id, request.AcceptedProviderId);
         Assert.Equal(request.Id, provider.ActiveRequestId);
     }
@@ -162,7 +158,6 @@ public class RequestLifecycleUseCaseTests
         var useCase = new AcceptAssistanceRequestUseCase(
             new InMemoryRequestRepository(),
             new InMemoryProviderRepository(),
-            new FakeEventPublisher(),
             new FakeUnitOfWork(),
             new FakeTimeProvider(Now));
 
@@ -185,14 +180,13 @@ public class RequestLifecycleUseCaseTests
         await provRepo.AddAsync(offlineProvider);
         await provRepo.AddAsync(taxiProvider);
 
-        var useCase = new AcceptAssistanceRequestUseCase(reqRepo, provRepo, new FakeEventPublisher(), uow, new FakeTimeProvider(Now));
+        var useCase = new AcceptAssistanceRequestUseCase(reqRepo, provRepo, uow, new FakeTimeProvider(Now));
 
         await Assert.ThrowsAsync<DomainException>(() =>
             useCase.ExecuteAsync(new AcceptAssistanceRequestCommand(request.Id, offlineProvider.Id)));
         Assert.True(uow.LastTransaction.RolledBack);
         Assert.Equal(CancellationToken.None, uow.LastTransaction.RollbackToken);
 
-        // Reset request back to searching to test unsupported service on in-memory fake
         var request2 = CreateSearchingRequest();
         await reqRepo.AddAsync(request2);
 
@@ -212,7 +206,7 @@ public class RequestLifecycleUseCaseTests
         await reqRepo.AddAsync(request);
         await provRepo.AddAsync(provider);
 
-        var useCase = new AcceptAssistanceRequestUseCase(reqRepo, provRepo, new FakeEventPublisher(), new FakeUnitOfWork(), new FakeTimeProvider(Now));
+        var useCase = new AcceptAssistanceRequestUseCase(reqRepo, provRepo, new FakeUnitOfWork(), new FakeTimeProvider(Now));
 
         await Assert.ThrowsAsync<ConflictException>(() =>
             useCase.ExecuteAsync(new AcceptAssistanceRequestCommand(request.Id, provider.Id)));
@@ -223,7 +217,6 @@ public class RequestLifecycleUseCaseTests
     {
         var reqRepo = new InMemoryRequestRepository();
         var provRepo = new InMemoryProviderRepository();
-        var publisher = new FakeEventPublisher();
         var uow = new FakeUnitOfWork();
         var request = CreateSearchingRequest();
         var provider = CreateAvailableProvider();
@@ -231,13 +224,13 @@ public class RequestLifecycleUseCaseTests
         await reqRepo.AddAsync(request);
         await provRepo.AddAsync(provider);
 
-        var useCase = new DeclineOfferUseCase(reqRepo, provRepo, publisher, uow, new FakeTimeProvider(Now));
+        var useCase = new DeclineOfferUseCase(reqRepo, provRepo, uow, new FakeTimeProvider(Now));
 
         await Assert.ThrowsAsync<NotFoundException>(() =>
             useCase.ExecuteAsync(new DeclineOfferCommand(request.Id, Guid.CreateVersion7())));
 
         await useCase.ExecuteAsync(new DeclineOfferCommand(request.Id, provider.Id));
-        Assert.Single(publisher.Published);
+        Assert.Single(uow.Published);
         Assert.Equal(1, uow.SaveChangesCount);
     }
 
@@ -247,7 +240,6 @@ public class RequestLifecycleUseCaseTests
         var reqRepo = new InMemoryRequestRepository();
         var provRepo = new InMemoryProviderRepository();
         var tariffs = new FakeTariffProvider();
-        var publisher = new FakeEventPublisher();
         var uow = new FakeUnitOfWork();
         var time = new FakeTimeProvider(Now);
 
@@ -260,18 +252,18 @@ public class RequestLifecycleUseCaseTests
         await provRepo.AddAsync(provider);
 
         time.CurrentUtcNow = Now.AddMinutes(5);
-        var startUseCase = new StartServiceUseCase(reqRepo, publisher, uow, time);
+        var startUseCase = new StartServiceUseCase(reqRepo, uow, time);
         await startUseCase.ExecuteAsync(new StartServiceCommand(request.Id, provider.Id));
         Assert.Equal(AssistanceRequestStatus.InProgress, request.Status);
 
         time.CurrentUtcNow = Now.AddMinutes(20);
-        var completeUseCase = new CompleteServiceUseCase(reqRepo, provRepo, tariffs, publisher, uow, time);
+        var completeUseCase = new CompleteServiceUseCase(reqRepo, provRepo, tariffs, uow, time);
         var completed = await completeUseCase.ExecuteAsync(new CompleteServiceCommand(request.Id, provider.Id, 15m));
 
         Assert.Equal(125m, completed.FinalAmount);
         Assert.Equal(AssistanceRequestStatus.Completed, request.Status);
         Assert.Null(provider.ActiveRequestId);
-        Assert.Equal(2, publisher.Published.Count);
+        Assert.Equal(2, uow.Published.Count);
     }
 
     [Fact]
@@ -286,7 +278,7 @@ public class RequestLifecycleUseCaseTests
         await reqRepo.AddAsync(request);
 
         var useCase = new CompleteServiceUseCase(
-            reqRepo, new InMemoryProviderRepository(), tariffs, new FakeEventPublisher(), new FakeUnitOfWork(), new FakeTimeProvider(Now.AddMinutes(10)));
+            reqRepo, new InMemoryProviderRepository(), tariffs, new FakeUnitOfWork(), new FakeTimeProvider(Now.AddMinutes(10)));
 
         await Assert.ThrowsAsync<ForbiddenException>(() =>
             useCase.ExecuteAsync(new CompleteServiceCommand(request.Id, Guid.CreateVersion7(), 10m)));
@@ -299,7 +291,6 @@ public class RequestLifecycleUseCaseTests
     {
         var reqRepo = new InMemoryRequestRepository();
         var provRepo = new InMemoryProviderRepository();
-        var publisher = new FakeEventPublisher();
         var uow = new FakeUnitOfWork();
         var time = new FakeTimeProvider(Now.AddMinutes(2));
 
@@ -310,19 +301,19 @@ public class RequestLifecycleUseCaseTests
         await reqRepo.AddAsync(request);
         await provRepo.AddAsync(provider);
 
-        var reopen = new ReopenSearchUseCase(reqRepo, provRepo, publisher, uow, time);
+        var reopen = new ReopenSearchUseCase(reqRepo, provRepo, uow, time);
         await reopen.ExecuteAsync(new ReopenSearchCommand(request.Id));
 
         Assert.Equal(AssistanceRequestStatus.Searching, request.Status);
         Assert.Null(provider.ActiveRequestId);
-        Assert.Single(publisher.Published);
+        Assert.Single(uow.Published);
 
-        var cancel = new CancelAssistanceRequestUseCase(reqRepo, provRepo, publisher, uow, time);
+        var cancel = new CancelAssistanceRequestUseCase(reqRepo, provRepo, uow, time);
         await cancel.ExecuteAsync(new CancelAssistanceRequestCommand(request.Id, "User cancelled"));
 
         Assert.Equal(AssistanceRequestStatus.Cancelled, request.Status);
         Assert.Equal("User cancelled", request.CancellationReason);
-        Assert.Equal(2, publisher.Published.Count);
+        Assert.Equal(2, uow.Published.Count);
     }
 }
 

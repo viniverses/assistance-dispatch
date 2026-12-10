@@ -9,7 +9,6 @@ public sealed record CancelAssistanceRequestCommand(Guid RequestId, string? Reas
 public sealed class CancelAssistanceRequestUseCase(
     IAssistanceRequestRepository requestRepository,
     IProviderRepository providerRepository,
-    IEventPublisher eventPublisher,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider)
 {
@@ -31,10 +30,8 @@ public sealed class CancelAssistanceRequestUseCase(
             provider?.ReleaseRequest(request.Id);
         }
 
-        await eventPublisher.PublishAsync(
+        await unitOfWork.PublishAndSaveAsync(
             new AssistanceRequestCancelledEvent(request.Id, request.CancellationReason, now),
             ct);
-
-        await unitOfWork.SaveChangesAsync(ct);
     }
 }

@@ -30,7 +30,6 @@ public sealed record CreateAssistanceRequestResult(
 public sealed class CreateAssistanceRequestUseCase(
     PriceEstimationService priceEstimationService,
     IAssistanceRequestRepository requestRepository,
-    IEventPublisher eventPublisher,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider)
 {
@@ -88,7 +87,7 @@ public sealed class CreateAssistanceRequestUseCase(
         request.Confirm();
 
         await requestRepository.AddAsync(request, ct);
-        await eventPublisher.PublishAsync(
+        await unitOfWork.PublishAndSaveAsync(
             new AssistanceRequestCreatedEvent(
                 request.Id,
                 request.ServiceType,
@@ -96,8 +95,6 @@ public sealed class CreateAssistanceRequestUseCase(
                 request.Origin.Longitude,
                 now),
             ct);
-
-        await unitOfWork.SaveChangesAsync(ct);
 
         return new CreateAssistanceRequestResult(
             request.Id,

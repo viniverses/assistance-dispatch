@@ -80,12 +80,21 @@ internal sealed class FakeTransaction : IUnitOfWorkTransaction
 internal sealed class FakeUnitOfWork : IUnitOfWork
 {
     public int SaveChangesCount { get; private set; }
+    public List<object> Published { get; } = [];
     public FakeTransaction LastTransaction { get; private set; } = new();
 
     public Task<int> SaveChangesAsync(CancellationToken ct = default)
     {
         SaveChangesCount++;
         return Task.FromResult(1);
+    }
+
+    public Task PublishAndSaveAsync<TEvent>(TEvent @event, CancellationToken ct = default)
+        where TEvent : class
+    {
+        Published.Add(@event);
+        SaveChangesCount++;
+        return Task.CompletedTask;
     }
 
     public Task<IUnitOfWorkTransaction> BeginTransactionAsync(CancellationToken ct = default)

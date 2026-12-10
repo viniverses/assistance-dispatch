@@ -11,7 +11,6 @@ public sealed record AcceptAssistanceRequestResult(bool Accepted, string Message
 public sealed class AcceptAssistanceRequestUseCase(
     IAssistanceRequestRepository requestRepository,
     IProviderRepository providerRepository,
-    IEventPublisher eventPublisher,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider)
 {
@@ -77,11 +76,9 @@ public sealed class AcceptAssistanceRequestUseCase(
                 throw new ConflictException("Provider already has an active request.");
             }
 
-            await eventPublisher.PublishAsync(
+            await unitOfWork.PublishAndSaveAsync(
                 new AssistanceRequestAcceptedEvent(command.RequestId, command.ProviderId, now),
                 token);
-
-            await unitOfWork.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
 
             return new AcceptAssistanceRequestResult(true, "Request accepted successfully.");

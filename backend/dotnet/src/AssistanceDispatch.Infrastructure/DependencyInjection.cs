@@ -88,7 +88,7 @@ public static class DependencyInjection
                     errorCodesToAdd: null);
             }));
 
-        services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<AppDbContext>());
+        services.AddScoped<IUnitOfWork, EfCoreUnitOfWork>();
         services.AddScoped<IAssistanceRequestRepository, AssistanceRequestRepository>();
         services.AddScoped<IProviderRepository, ProviderRepository>();
         services.AddScoped<IEventPublisher, MassTransitEventPublisher>();

@@ -8,7 +8,6 @@ public sealed record StartServiceCommand(Guid RequestId, Guid ProviderId);
 
 public sealed class StartServiceUseCase(
     IAssistanceRequestRepository requestRepository,
-    IEventPublisher eventPublisher,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider)
 {
@@ -22,10 +21,8 @@ public sealed class StartServiceUseCase(
         var now = timeProvider.GetUtcNow();
         request.StartService(command.ProviderId, now);
 
-        await eventPublisher.PublishAsync(
+        await unitOfWork.PublishAndSaveAsync(
             new ServiceStartedEvent(request.Id, command.ProviderId, now),
             ct);
-
-        await unitOfWork.SaveChangesAsync(ct);
     }
 }
