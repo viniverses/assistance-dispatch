@@ -57,4 +57,27 @@ public class LocationTests
 
         Assert.InRange(distance.Kilometers, 2.4m, 2.7m);
     }
+
+    [Theory]
+    [InlineData(-90, -180)]
+    [InlineData(90, 180)]
+    [InlineData(0, 0)]
+    public void Create_WhenBoundaryCoordinates_ShouldSucceed(double lat, double lon)
+    {
+        var location = Location.Create(lat, lon);
+
+        Assert.Equal(lat, location.Latitude);
+        Assert.Equal(lon, location.Longitude);
+    }
+
+    [Fact]
+    public void DistanceTo_AntipodalPoints_ShouldNotThrowOverflowAndReturnHalfCircumference()
+    {
+        var a = Location.Create(45.0, 0.0);
+        var b = Location.Create(-45.0, 180.0);
+
+        var distance = a.DistanceTo(b);
+
+        Assert.InRange(distance.Kilometers, 20_000m, 20_020m);
+    }
 }

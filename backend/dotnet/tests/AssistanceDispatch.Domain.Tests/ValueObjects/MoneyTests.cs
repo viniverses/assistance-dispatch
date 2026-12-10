@@ -36,6 +36,9 @@ public class MoneyTests
     [InlineData("   ")]
     [InlineData("BR")]
     [InlineData("BRLX")]
+    [InlineData("123")]
+    [InlineData("$$$")]
+    [InlineData("A B")]
     public void From_WhenCurrencyIsInvalid_ShouldThrowDomainException(string currency)
     {
         Assert.Throws<DomainException>(() => Money.From(10m, currency));
@@ -48,6 +51,22 @@ public class MoneyTests
 
         Assert.Equal(0m, money.Amount);
         Assert.Equal("BRL", money.Currency);
+    }
+
+    [Fact]
+    public void Zero_WhenCurrencyIsInvalid_ShouldThrowDomainException()
+    {
+        Assert.Throws<DomainException>(() => Money.Zero("123"));
+    }
+
+    [Fact]
+    public void DefaultMoney_Operations_ShouldThrowDomainException()
+    {
+        Money uninitialized = default;
+
+        Assert.Throws<DomainException>(() => uninitialized.Add(default));
+        Assert.Throws<DomainException>(() => uninitialized.Max(Money.From(10m)));
+        Assert.Throws<DomainException>(() => Money.From(10m).Add(uninitialized));
     }
 
     [Fact]
@@ -76,8 +95,21 @@ public class MoneyTests
         var calculated = Money.From(45m);
         var minimum = Money.From(60m);
 
-        var result = calculated.Max(minimum);
+        Assert.Equal(minimum, calculated.Max(minimum));
+        Assert.Equal(minimum, minimum.Max(calculated));
+    }
 
-        Assert.Equal(minimum, result);
+    [Fact]
+    public void Max_WhenCurrenciesDiffer_ShouldThrowDomainException()
+    {
+        Assert.Throws<DomainException>(() => Money.From(50m, "BRL").Max(Money.From(50m, "USD")));
+    }
+
+    [Fact]
+    public void ToString_ShouldUseInvariantCulture()
+    {
+        var money = Money.From(125.5m, "BRL");
+
+        Assert.Equal("BRL 125.50", money.ToString());
     }
 }

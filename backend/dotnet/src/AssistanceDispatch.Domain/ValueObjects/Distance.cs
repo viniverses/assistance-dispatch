@@ -4,6 +4,8 @@ namespace AssistanceDispatch.Domain.ValueObjects;
 
 public readonly record struct Distance
 {
+    public const decimal MaxKilometers = 50_000m;
+
     public decimal Kilometers { get; }
 
     private Distance(decimal kilometers)
@@ -18,6 +20,11 @@ public readonly record struct Distance
         if (kilometers < 0m)
         {
             throw new DomainException("Distance cannot be negative.");
+        }
+
+        if (kilometers > MaxKilometers)
+        {
+            throw new DomainException($"Distance cannot exceed {MaxKilometers} km.");
         }
 
         return new Distance(kilometers);

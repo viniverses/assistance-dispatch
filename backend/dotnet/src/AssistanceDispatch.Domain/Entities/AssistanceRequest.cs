@@ -6,6 +6,9 @@ namespace AssistanceDispatch.Domain.Entities;
 
 public sealed class AssistanceRequest
 {
+    public const int MaxAddressLength = 300;
+    public const int MaxCancellationReasonLength = 500;
+
     public Guid Id { get; private set; }
     public Guid InsuredId { get; private set; }
     public ServiceType ServiceType { get; private set; }
@@ -61,6 +64,16 @@ public sealed class AssistanceRequest
             throw new DomainException("Vehicle information is required for tow truck and flatbed requests.");
         }
 
+        if (!estimatedPrice.IsInitialized)
+        {
+            throw new DomainException("Estimated price must have a valid 3-letter ISO currency code.");
+        }
+
+        var normalizedOriginAddress = NormalizeOptionalText(originAddress, MaxAddressLength, "Origin address");
+        var normalizedDestinationAddress = destination is null
+            ? null
+            : NormalizeOptionalText(destinationAddress, MaxAddressLength, "Destination address");
+
         return new AssistanceRequest
         {
             Id = Guid.CreateVersion7(),
@@ -68,9 +81,9 @@ public sealed class AssistanceRequest
             ServiceType = serviceType,
             Status = AssistanceRequestStatus.Created,
             Origin = origin,
-            OriginAddress = string.IsNullOrWhiteSpace(originAddress) ? null : originAddress.Trim(),
+            OriginAddress = normalizedOriginAddress,
             Destination = destination,
-            DestinationAddress = string.IsNullOrWhiteSpace(destinationAddress) ? null : destinationAddress.Trim(),
+            DestinationAddress = normalizedDestinationAddress,
             Vehicle = vehicle,
             EstimatedPrice = estimatedPrice,
             CreatedAt = createdAt
@@ -92,9 +105,19 @@ public sealed class AssistanceRequest
 
         EnsureStatus(AssistanceRequestStatus.Searching, nameof(Accept));
 
+        if (acceptedAt < CreatedAt)
+        {
+            throw new DomainException("Accepted timestamp cannot be earlier than request creation.");
+        }
+
         Status = AssistanceRequestStatus.Accepted;
         AcceptedProviderId = providerId;
         AcceptedAt = acceptedAt;
+    }
+
+    public void EnsureCanDeclineOffer()
+    {
+        EnsureStatus(AssistanceRequestStatus.Searching, "DeclineOffer");
     }
 
     public void MarkNoProviderFound()
@@ -108,6 +131,11 @@ public sealed class AssistanceRequest
         EnsureStatus(AssistanceRequestStatus.Accepted, nameof(StartService));
         EnsureAssignedProvider(providerId);
 
+        if (AcceptedAt.HasValue && startedAt < AcceptedAt.Value)
+        {
+            throw new DomainException("Started timestamp cannot be earlier than request acceptance.");
+        }
+
         Status = AssistanceRequestStatus.InProgress;
         StartedAt = startedAt;
     }
@@ -116,6 +144,22 @@ public sealed class AssistanceRequest
     {
         EnsureStatus(AssistanceRequestStatus.InProgress, nameof(Complete));
         EnsureAssignedProvider(providerId);
+
+        if (!finalPrice.IsInitialized)
+        {
+            throw new DomainException("Final price must have a valid 3-letter ISO currency code.");
+        }
+
+        if (!string.Equals(finalPrice.Currency, EstimatedPrice.Currency, StringComparison.Ordinal))
+        {
+            throw new DomainException(
+                $"Final price currency ({finalPrice.Currency}) must match estimated price currency ({EstimatedPrice.Currency}).");
+        }
+
+        if (StartedAt.HasValue && completedAt < StartedAt.Value)
+        {
+            throw new DomainException("Completed timestamp cannot be earlier than service start.");
+        }
 
         Status = AssistanceRequestStatus.Completed;
         FinalPrice = finalPrice;
@@ -137,15 +181,36 @@ public sealed class AssistanceRequest
 
     public void Cancel(DateTimeOffset cancelledAt, string? reason = null)
     {
-        if (Status is not (AssistanceRequestStatus.Searching or AssistanceRequestStatus.Accepted))
+        if (Status is not (AssistanceRequestStatus.Searching or AssistanceRequestStatus.Accepted or AssistanceRequestStatus.NoProviderFound))
         {
             throw new DomainException(
                 $"Cannot perform {nameof(Cancel)} when request status is {Status}.");
         }
 
+        if (cancelledAt < CreatedAt)
+        {
+            throw new DomainException("Cancelled timestamp cannot be earlier than request creation.");
+        }
+
         Status = AssistanceRequestStatus.Cancelled;
         CancelledAt = cancelledAt;
-        CancellationReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        CancellationReason = NormalizeOptionalText(reason, MaxCancellationReasonLength, "Cancellation reason");
+    }
+
+    private static string? NormalizeOptionalText(string? value, int maxLength, string fieldName)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var trimmed = value.Trim();
+        if (trimmed.Length > maxLength)
+        {
+            throw new DomainException($"{fieldName} cannot exceed {maxLength} characters.");
+        }
+
+        return trimmed;
     }
 
     private void EnsureStatus(AssistanceRequestStatus expected, string action)

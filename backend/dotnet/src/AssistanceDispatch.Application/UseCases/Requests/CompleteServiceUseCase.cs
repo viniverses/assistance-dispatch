@@ -41,7 +41,7 @@ public sealed class CompleteServiceUseCase(
         request.Complete(command.ProviderId, finalPrice, now);
 
         var provider = await providerRepository.GetByIdAsync(command.ProviderId, ct);
-        provider?.ReleaseRequest();
+        provider?.ReleaseRequest(request.Id);
 
         await eventPublisher.PublishAsync(
             new ServiceCompletedEvent(

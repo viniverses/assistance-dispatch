@@ -80,4 +80,39 @@ public class PricingCalculatorTests
             ratePerKm: Money.From(5m),
             minimumFare: Money.From(80m)));
     }
+
+    [Fact]
+    public void ServiceTariff_WhenMinimumFareCurrencyDiffers_ShouldThrowDomainException()
+    {
+        Assert.Throws<DomainException>(() => ServiceTariff.Create(
+            ServiceType.TowTruck,
+            baseFare: Money.From(50m, "BRL"),
+            ratePerKm: Money.From(5m, "BRL"),
+            minimumFare: Money.From(80m, "USD")));
+    }
+
+    [Fact]
+    public void ServiceTariff_WhenMoneyIsUninitialized_ShouldThrowDomainException()
+    {
+        Assert.Throws<DomainException>(() => ServiceTariff.Create(
+            ServiceType.TowTruck,
+            baseFare: default,
+            ratePerKm: default,
+            minimumFare: default));
+    }
+
+    [Fact]
+    public void Calculate_WhenTariffIsNull_ShouldThrowArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => PricingCalculator.Calculate(null!, Distance.Zero));
+    }
+
+    [Fact]
+    public void Calculate_WhenSubtotalEqualsMinimumFare_ShouldReturnExactAmount()
+    {
+        var tariff = DefaultTowTruckTariff(); // 50 + 6*5 = 80 == 80
+        var price = PricingCalculator.Calculate(tariff, Distance.FromKilometers(6m));
+
+        Assert.Equal(Money.From(80m), price);
+    }
 }

@@ -206,4 +206,97 @@ public class AssistanceRequestTests
 
         Assert.Throws<DomainException>(() => request.Confirm());
     }
+
+    [Fact]
+    public void Cancel_FromNoProviderFound_ShouldTransitionToCancelled()
+    {
+        var request = CreateTowTruckRequest();
+        request.Confirm();
+        request.MarkNoProviderFound();
+
+        request.Cancel(Now.AddMinutes(5), "Operator cancelled");
+
+        Assert.Equal(AssistanceRequestStatus.Cancelled, request.Status);
+        Assert.Equal("Operator cancelled", request.CancellationReason);
+    }
+
+    [Fact]
+    public void Create_WhenEstimatedPriceUninitializedOrAddressesTooLong_ShouldThrowDomainException()
+    {
+        Assert.Throws<DomainException>(() => AssistanceRequest.Create(
+            Guid.CreateVersion7(), ServiceType.TowTruck, Origin, Destination, Vehicle, default, Now));
+
+        Assert.Throws<DomainException>(() => AssistanceRequest.Create(
+            Guid.CreateVersion7(), ServiceType.TowTruck, Origin, Destination, Vehicle, EstimatedPrice, Now,
+            originAddress: new string('X', AssistanceRequest.MaxAddressLength + 1)));
+
+        Assert.Throws<DomainException>(() => AssistanceRequest.Create(
+            Guid.CreateVersion7(), ServiceType.TowTruck, Origin, Destination, Vehicle, EstimatedPrice, Now,
+            destinationAddress: new string('Y', AssistanceRequest.MaxAddressLength + 1)));
+    }
+
+    [Fact]
+    public void Create_WhenDestinationIsNull_ShouldIgnoreDestinationAddress()
+    {
+        var request = AssistanceRequest.Create(
+            Guid.CreateVersion7(), ServiceType.TowTruck, Origin, destination: null, Vehicle, EstimatedPrice, Now,
+            originAddress: "  Av. Paulista  ",
+            destinationAddress: "Should be ignored");
+
+        Assert.Equal("Av. Paulista", request.OriginAddress);
+        Assert.Null(request.DestinationAddress);
+    }
+
+    [Fact]
+    public void Complete_WhenFinalPriceCurrencyDiffers_ShouldThrowDomainException()
+    {
+        var request = CreateTowTruckRequest();
+        var providerId = Guid.CreateVersion7();
+        request.Confirm();
+        request.Accept(providerId, Now.AddMinutes(1));
+        request.StartService(providerId, Now.AddMinutes(5));
+
+        Assert.Throws<DomainException>(() => request.Complete(providerId, Money.From(150m, "USD"), Now.AddMinutes(20)));
+    }
+
+    [Fact]
+    public void Lifecycle_WhenTimestampsGoBackwards_ShouldThrowDomainException()
+    {
+        var request = CreateTowTruckRequest();
+        var providerId = Guid.CreateVersion7();
+        request.Confirm();
+
+        Assert.Throws<DomainException>(() => request.Accept(providerId, Now.AddSeconds(-1)));
+        Assert.Throws<DomainException>(() => request.Cancel(Now.AddSeconds(-1)));
+
+        request.Accept(providerId, Now.AddMinutes(5));
+        Assert.Throws<DomainException>(() => request.StartService(providerId, Now.AddMinutes(4)));
+
+        request.StartService(providerId, Now.AddMinutes(10));
+        Assert.Throws<DomainException>(() => request.Complete(providerId, Money.From(150m), Now.AddMinutes(9)));
+    }
+
+    [Fact]
+    public void Cancel_WhenReasonTooLong_ShouldThrowDomainException()
+    {
+        var request = CreateTowTruckRequest();
+        request.Confirm();
+
+        Assert.Throws<DomainException>(() => request.Cancel(
+            Now.AddMinutes(1),
+            new string('R', AssistanceRequest.MaxCancellationReasonLength + 1)));
+    }
+
+    [Fact]
+    public void EnsureCanDeclineOffer_OnlyAllowedWhileSearching()
+    {
+        var request = CreateTowTruckRequest();
+        Assert.Throws<DomainException>(() => request.EnsureCanDeclineOffer());
+
+        request.Confirm();
+        request.EnsureCanDeclineOffer();
+
+        request.Accept(Guid.CreateVersion7(), Now.AddMinutes(1));
+        Assert.Throws<DomainException>(() => request.EnsureCanDeclineOffer());
+    }
 }

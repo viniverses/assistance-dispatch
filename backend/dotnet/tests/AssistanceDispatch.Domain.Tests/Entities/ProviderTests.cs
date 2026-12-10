@@ -66,10 +66,25 @@ public class ProviderTests
     }
 
     [Fact]
+    public void Create_WhenSupportedServicesIsNull_ShouldThrowDomainException()
+    {
+        Assert.Throws<DomainException>(() => Provider.Create("Carlos", null!));
+    }
+
+    [Fact]
+    public void Create_WhenNameOrPhoneExceedsMaxLength_ShouldThrowDomainException()
+    {
+        Assert.Throws<DomainException>(() => Provider.Create(new string('A', Provider.MaxNameLength + 1), [ServiceType.TowTruck]));
+        Assert.Throws<DomainException>(() => Provider.Create("Carlos", [ServiceType.TowTruck], new string('9', Provider.MaxPhoneNumberLength + 1)));
+    }
+
+    [Fact]
     public void UpdateLocation_WhenOfflineButOnActiveRequest_ShouldSucceed()
     {
         var provider = CreateTowTruckProvider();
-        provider.AssignRequest(Guid.CreateVersion7());
+        provider.SetAvailability(true);
+        provider.AssignRequest(Guid.CreateVersion7(), ServiceType.TowTruck);
+        provider.SetAvailability(false);
 
         provider.UpdateLocation(SaoPaulo, Now);
 
@@ -132,7 +147,7 @@ public class ProviderTests
         var provider = CreateTowTruckProvider();
         provider.SetAvailability(true);
         provider.UpdateLocation(SaoPaulo, Now);
-        provider.AssignRequest(Guid.CreateVersion7());
+        provider.AssignRequest(Guid.CreateVersion7(), ServiceType.TowTruck);
 
         Assert.False(provider.CanReceiveOffer(ServiceType.TowTruck, Now));
     }
@@ -141,21 +156,67 @@ public class ProviderTests
     public void CanReceiveOffer_AfterReleasingRequest_ShouldReturnTrueAgain()
     {
         var provider = CreateTowTruckProvider();
+        var requestId = Guid.CreateVersion7();
         provider.SetAvailability(true);
         provider.UpdateLocation(SaoPaulo, Now);
-        provider.AssignRequest(Guid.CreateVersion7());
+        provider.AssignRequest(requestId, ServiceType.TowTruck);
 
-        provider.ReleaseRequest();
+        provider.ReleaseRequest(requestId);
 
         Assert.True(provider.CanReceiveOffer(ServiceType.TowTruck, Now));
+    }
+
+    [Fact]
+    public void ReleaseRequest_WithDifferentRequestId_ShouldKeepActiveRequest()
+    {
+        var provider = CreateTowTruckProvider();
+        var activeRequestId = Guid.CreateVersion7();
+        var otherRequestId = Guid.CreateVersion7();
+        provider.SetAvailability(true);
+        provider.AssignRequest(activeRequestId, ServiceType.TowTruck);
+
+        provider.ReleaseRequest(otherRequestId);
+
+        Assert.Equal(activeRequestId, provider.ActiveRequestId);
     }
 
     [Fact]
     public void AssignRequest_WhenAlreadyOnRequest_ShouldThrowDomainException()
     {
         var provider = CreateTowTruckProvider();
-        provider.AssignRequest(Guid.CreateVersion7());
+        provider.SetAvailability(true);
+        provider.AssignRequest(Guid.CreateVersion7(), ServiceType.TowTruck);
 
-        Assert.Throws<DomainException>(() => provider.AssignRequest(Guid.CreateVersion7()));
+        Assert.Throws<DomainException>(() => provider.AssignRequest(Guid.CreateVersion7(), ServiceType.TowTruck));
+    }
+
+    [Fact]
+    public void AssignRequest_WhenOffline_ShouldThrowDomainException()
+    {
+        var provider = CreateTowTruckProvider();
+
+        Assert.Throws<DomainException>(() => provider.AssignRequest(Guid.CreateVersion7(), ServiceType.TowTruck));
+    }
+
+    [Fact]
+    public void AssignRequest_WhenServiceTypeUnsupported_ShouldThrowDomainException()
+    {
+        var provider = CreateTowTruckProvider();
+        provider.SetAvailability(true);
+
+        Assert.Throws<DomainException>(() => provider.AssignRequest(Guid.CreateVersion7(), ServiceType.Taxi));
+    }
+
+    [Fact]
+    public void CanReceiveOffer_WhenOfflineOrNoLocationOrFutureTimestamp_ShouldReturnFalse()
+    {
+        var offline = CreateTowTruckProvider();
+        Assert.False(offline.CanReceiveOffer(ServiceType.TowTruck, Now));
+
+        offline.SetAvailability(true);
+        Assert.False(offline.CanReceiveOffer(ServiceType.TowTruck, Now));
+
+        offline.UpdateLocation(SaoPaulo, Now.AddSeconds(5));
+        Assert.False(offline.CanReceiveOffer(ServiceType.TowTruck, Now));
     }
 }

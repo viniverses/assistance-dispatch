@@ -38,4 +38,12 @@ public class VehicleInfoTests
     {
         Assert.Throws<DomainException>(() => VehicleInfo.Create("ABC1D23", model));
     }
+
+    [Fact]
+    public void Create_WhenFieldsExceedMaxLength_ShouldThrowDomainException()
+    {
+        Assert.Throws<DomainException>(() => VehicleInfo.Create(new string('A', VehicleInfo.MaxPlateLength + 1), "Civic"));
+        Assert.Throws<DomainException>(() => VehicleInfo.Create("ABC1D23", new string('M', VehicleInfo.MaxModelLength + 1)));
+        Assert.Throws<DomainException>(() => VehicleInfo.Create("ABC1D23", "Civic", new string('C', VehicleInfo.MaxColorLength + 1)));
+    }
 }

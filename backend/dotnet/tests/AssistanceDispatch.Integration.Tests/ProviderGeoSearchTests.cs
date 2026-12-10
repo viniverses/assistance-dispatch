@@ -40,7 +40,7 @@ public class ProviderGeoSearchTests(PostgresContainerFixture fixture)
         var busyProvider = Provider.Create("Busy Tow", [ServiceType.TowTruck]);
         busyProvider.SetAvailability(true);
         busyProvider.UpdateLocation(NearPoint, now.AddSeconds(-10));
-        busyProvider.AssignRequest(Guid.CreateVersion7());
+        busyProvider.AssignRequest(Guid.CreateVersion7(), ServiceType.TowTruck);
 
         var offlineProvider = Provider.Create("Offline Tow", [ServiceType.TowTruck]);
         offlineProvider.SetAvailability(true);

@@ -25,7 +25,7 @@ public sealed class ReopenSearchUseCase(
         if (assignedProviderId.HasValue)
         {
             var provider = await providerRepository.GetByIdAsync(assignedProviderId.Value, ct);
-            provider?.ReleaseRequest();
+            provider?.ReleaseRequest(request.Id);
         }
 
         await eventPublisher.PublishAsync(

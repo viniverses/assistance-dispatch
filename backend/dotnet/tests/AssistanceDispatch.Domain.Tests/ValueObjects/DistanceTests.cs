@@ -34,4 +34,10 @@ public class DistanceTests
     {
         Assert.Equal(0m, Distance.Zero.Kilometers);
     }
+
+    [Fact]
+    public void FromKilometers_WhenExceedingMaximum_ShouldThrowDomainException()
+    {
+        Assert.Throws<DomainException>(() => Distance.FromKilometers(Distance.MaxKilometers + 0.001m));
+    }
 }

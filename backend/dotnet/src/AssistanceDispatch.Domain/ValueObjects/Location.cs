@@ -42,6 +42,8 @@ public readonly record struct Location
                 Math.Cos(lat1) * Math.Cos(lat2) *
                 Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
 
+        a = Math.Clamp(a, 0.0, 1.0);
+
         var c = 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
         var km = earthRadiusKm * c;
 

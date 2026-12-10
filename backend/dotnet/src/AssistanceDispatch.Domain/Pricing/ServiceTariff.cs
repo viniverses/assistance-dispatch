@@ -34,6 +34,11 @@ public sealed record ServiceTariff
             throw new DomainException("Invalid service type.");
         }
 
+        if (!baseFare.IsInitialized || !ratePerKm.IsInitialized || !minimumFare.IsInitialized)
+        {
+            throw new DomainException("All tariff amounts must have a valid 3-letter ISO currency code.");
+        }
+
         if (baseFare.Currency != ratePerKm.Currency || baseFare.Currency != minimumFare.Currency)
         {
             throw new DomainException("All tariff amounts must use the same currency.");

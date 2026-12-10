@@ -4,6 +4,10 @@ namespace AssistanceDispatch.Domain.ValueObjects;
 
 public sealed record VehicleInfo
 {
+    public const int MaxPlateLength = 20;
+    public const int MaxModelLength = 100;
+    public const int MaxColorLength = 50;
+
     public string Plate { get; }
     public string Model { get; }
     public string? Color { get; }
@@ -28,8 +32,22 @@ public sealed record VehicleInfo
         }
 
         var normalizedPlate = plate.Trim().ToUpperInvariant();
+        if (normalizedPlate.Length > MaxPlateLength)
+        {
+            throw new DomainException($"Vehicle plate cannot exceed {MaxPlateLength} characters.");
+        }
+
         var normalizedModel = model.Trim();
+        if (normalizedModel.Length > MaxModelLength)
+        {
+            throw new DomainException($"Vehicle model cannot exceed {MaxModelLength} characters.");
+        }
+
         var normalizedColor = string.IsNullOrWhiteSpace(color) ? null : color.Trim();
+        if (normalizedColor is not null && normalizedColor.Length > MaxColorLength)
+        {
+            throw new DomainException($"Vehicle color cannot exceed {MaxColorLength} characters.");
+        }
 
         return new VehicleInfo(normalizedPlate, normalizedModel, normalizedColor);
     }

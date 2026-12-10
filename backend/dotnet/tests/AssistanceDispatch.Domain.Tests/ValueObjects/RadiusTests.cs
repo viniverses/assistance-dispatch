@@ -22,4 +22,18 @@ public class RadiusTests
     {
         Assert.Throws<DomainException>(() => Radius.FromKilometers(kilometers));
     }
+
+    [Fact]
+    public void FromKilometers_WhenExceedingMaximum_ShouldThrowDomainException()
+    {
+        Assert.Throws<DomainException>(() => Radius.FromKilometers(Radius.MaxKilometers + 1m));
+    }
+
+    [Fact]
+    public void DefaultRadius_Meters_ShouldThrowDomainException()
+    {
+        Radius radius = default;
+
+        Assert.Throws<DomainException>(() => _ = radius.Meters);
+    }
 }

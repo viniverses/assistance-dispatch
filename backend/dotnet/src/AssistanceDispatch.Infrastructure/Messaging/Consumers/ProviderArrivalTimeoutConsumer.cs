@@ -23,7 +23,7 @@ public sealed class ProviderArrivalTimeoutConsumer(
         }
 
         var provider = await providerRepository.GetByIdAsync(context.Message.ProviderId, context.CancellationToken);
-        provider?.ReleaseRequest();
+        provider?.ReleaseRequest(request.Id);
 
         request.ReopenSearch();
         await unitOfWork.SaveChangesAsync(context.CancellationToken);
