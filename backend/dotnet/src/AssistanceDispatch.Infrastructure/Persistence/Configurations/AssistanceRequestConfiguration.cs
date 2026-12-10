@@ -60,6 +60,24 @@ internal sealed class AssistanceRequestConfiguration : IEntityTypeConfiguration<
         builder.Property(x => x.CancelledAt).HasColumnName("cancelled_at");
         builder.Property(x => x.CancellationReason).HasColumnName("cancellation_reason").HasMaxLength(500);
 
-        builder.HasIndex(x => x.Status).HasDatabaseName("ix_assistance_requests_status");
+        // Optimistic concurrency via PostgreSQL system column xmin
+        builder.Property<uint>("Version")
+            .HasColumnName("xmin")
+            .HasColumnType("xid")
+            .ValueGeneratedOnAddOrUpdate()
+            .IsConcurrencyToken();
+
+        builder.HasOne<Provider>()
+            .WithMany()
+            .HasForeignKey(x => x.AcceptedProviderId)
+            .HasConstraintName("fk_assistance_requests_accepted_provider_id")
+            .OnDelete(DeleteBehavior.SetNull);
+
+        builder.HasIndex(x => new { x.Status, x.CreatedAt })
+            .IsDescending(false, true)
+            .HasDatabaseName("ix_assistance_requests_status_created_at");
+
+        builder.HasIndex(x => x.InsuredId)
+            .HasDatabaseName("ix_assistance_requests_insured_id");
     }
 }

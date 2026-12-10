@@ -46,11 +46,34 @@ internal sealed class ProviderConfiguration : IEntityTypeConfiguration<Provider>
             .HasConversion(servicesConverter, servicesComparer)
             .IsRequired();
 
+        // Optimistic concurrency via PostgreSQL system column xmin
+        builder.Property<uint>("Version")
+            .HasColumnName("xmin")
+            .HasColumnType("xid")
+            .ValueGeneratedOnAddOrUpdate()
+            .IsConcurrencyToken();
+
+        builder.HasOne<AssistanceRequest>()
+            .WithMany()
+            .HasForeignKey(x => x.ActiveRequestId)
+            .HasConstraintName("fk_providers_active_request_id")
+            .OnDelete(DeleteBehavior.SetNull);
+
+        builder.HasIndex(x => x.ActiveRequestId)
+            .IsUnique()
+            .HasFilter("active_request_id IS NOT NULL")
+            .HasDatabaseName("ix_providers_active_request_id_unique");
+
         builder.HasIndex(x => x.LastLocation)
             .HasMethod("GIST")
             .HasDatabaseName("ix_providers_last_location_gist");
 
-        builder.HasIndex(x => new { x.IsAvailable, x.ActiveRequestId })
-            .HasDatabaseName("ix_providers_availability");
+        builder.HasIndex(x => x.LocationUpdatedAt)
+            .HasFilter("is_available = TRUE AND active_request_id IS NULL")
+            .HasDatabaseName("ix_providers_available_location");
+
+        builder.HasIndex("_supportedServices")
+            .HasMethod("GIN")
+            .HasDatabaseName("ix_providers_supported_services_gin");
     }
 }

@@ -116,11 +116,20 @@ internal sealed class InMemoryRequestRepository : IAssistanceRequestRepository
     public Task<AssistanceRequest?> GetByIdAsync(Guid id, CancellationToken ct = default) =>
         Task.FromResult(Items.GetValueOrDefault(id));
 
-    public Task<IReadOnlyList<AssistanceRequest>> ListByStatusAsync(AssistanceRequestStatus? status, CancellationToken ct = default)
+    public Task<AssistanceRequest?> GetByIdNoTrackingAsync(Guid id, CancellationToken ct = default) =>
+        Task.FromResult(Items.GetValueOrDefault(id));
+
+    public Task<IReadOnlyList<AssistanceRequest>> ListByStatusAsync(
+        AssistanceRequestStatus? status,
+        int? skip = null,
+        int? take = null,
+        CancellationToken ct = default)
     {
         var list = Items.Values
             .Where(r => !status.HasValue || r.Status == status.Value)
             .OrderByDescending(r => r.CreatedAt)
+            .Skip(Math.Max(skip ?? 0, 0))
+            .Take(Math.Clamp(take ?? 200, 1, 500))
             .ToList();
         return Task.FromResult<IReadOnlyList<AssistanceRequest>>(list);
     }
@@ -150,10 +159,19 @@ internal sealed class InMemoryProviderRepository : IProviderRepository
     public Task<Provider?> GetByIdAsync(Guid id, CancellationToken ct = default) =>
         Task.FromResult(Items.GetValueOrDefault(id));
 
-    public Task<IReadOnlyList<Provider>> ListOnlineWithLocationAsync(DateTimeOffset locationUpdatedAfter, CancellationToken ct = default)
+    public Task<Provider?> GetByIdNoTrackingAsync(Guid id, CancellationToken ct = default) =>
+        Task.FromResult(Items.GetValueOrDefault(id));
+
+    public Task<IReadOnlyList<Provider>> ListOnlineWithLocationAsync(
+        DateTimeOffset locationUpdatedAfter,
+        int? skip = null,
+        int? take = null,
+        CancellationToken ct = default)
     {
         var list = Items.Values
             .Where(p => p.IsAvailable && p.LastLocation is not null && p.LocationUpdatedAt >= locationUpdatedAfter)
+            .Skip(Math.Max(skip ?? 0, 0))
+            .Take(Math.Clamp(take ?? 200, 1, 500))
             .ToList();
         return Task.FromResult<IReadOnlyList<Provider>>(list);
     }
@@ -178,6 +196,7 @@ internal sealed class InMemoryProviderRepository : IProviderRepository
         ServiceType serviceType,
         DateTimeOffset locationUpdatedAfter,
         IReadOnlyCollection<Guid> excludedProviderIds,
+        int maxResults = 50,
         CancellationToken ct = default)
     {
         return Task.FromResult<IReadOnlyList<Provider>>([]);

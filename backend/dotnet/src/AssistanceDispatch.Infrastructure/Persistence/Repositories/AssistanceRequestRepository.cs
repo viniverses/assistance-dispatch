@@ -17,8 +17,15 @@ internal sealed class AssistanceRequestRepository(AppDbContext dbContext) : IAss
         return await dbContext.AssistanceRequests.FirstOrDefaultAsync(r => r.Id == id, ct);
     }
 
+    public async Task<AssistanceRequest?> GetByIdNoTrackingAsync(Guid id, CancellationToken ct = default)
+    {
+        return await dbContext.AssistanceRequests.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
+    }
+
     public async Task<IReadOnlyList<AssistanceRequest>> ListByStatusAsync(
         AssistanceRequestStatus? status,
+        int? skip = null,
+        int? take = null,
         CancellationToken ct = default)
     {
         var query = dbContext.AssistanceRequests.AsNoTracking();
@@ -28,8 +35,13 @@ internal sealed class AssistanceRequestRepository(AppDbContext dbContext) : IAss
             query = query.Where(r => r.Status == status.Value);
         }
 
+        var safeSkip = Math.Max(skip ?? 0, 0);
+        var safeTake = Math.Clamp(take ?? 200, 1, 500);
+
         return await query
             .OrderByDescending(r => r.CreatedAt)
+            .Skip(safeSkip)
+            .Take(safeTake)
             .ToListAsync(ct);
     }
 

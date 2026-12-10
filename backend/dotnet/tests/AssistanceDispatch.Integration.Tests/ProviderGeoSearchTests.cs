@@ -37,10 +37,19 @@ public class ProviderGeoSearchTests(PostgresContainerFixture fixture)
         wrongService.SetAvailability(true);
         wrongService.UpdateLocation(NearPoint, now.AddSeconds(-10));
 
+        var activeRequest = AssistanceRequest.Create(
+            Guid.CreateVersion7(),
+            ServiceType.TowTruck,
+            Origin,
+            destination: null,
+            VehicleInfo.Create("XYZ9A88", "VW Gol"),
+            Money.From(100m),
+            now.AddMinutes(-5));
+        activeRequest.Confirm();
+
         var busyProvider = Provider.Create("Busy Tow", [ServiceType.TowTruck]);
         busyProvider.SetAvailability(true);
         busyProvider.UpdateLocation(NearPoint, now.AddSeconds(-10));
-        busyProvider.AssignRequest(Guid.CreateVersion7(), ServiceType.TowTruck);
 
         var offlineProvider = Provider.Create("Offline Tow", [ServiceType.TowTruck]);
         offlineProvider.SetAvailability(true);
@@ -56,6 +65,11 @@ public class ProviderGeoSearchTests(PostgresContainerFixture fixture)
                 wrongService,
                 busyProvider,
                 offlineProvider);
+            setupDb.AssistanceRequests.Add(activeRequest);
+            await setupDb.SaveChangesAsync();
+
+            activeRequest.Accept(busyProvider.Id, now.AddMinutes(-1));
+            busyProvider.AssignRequest(activeRequest.Id, ServiceType.TowTruck);
             await setupDb.SaveChangesAsync();
         }
 

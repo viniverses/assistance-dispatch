@@ -29,6 +29,7 @@ public sealed class DispatchRoundStartedConsumer(
             message.ServiceType,
             locationUpdatedAfter,
             message.ExcludedProviderIds,
+            options.MaxCandidatesPerRound,
             context.CancellationToken);
 
         logger.LogInformation(

@@ -107,7 +107,7 @@ internal static class AssistanceRequestEndpoints
             IAssistanceRequestRepository repository,
             CancellationToken ct) =>
         {
-            var request = await repository.GetByIdAsync(id, ct);
+            var request = await repository.GetByIdNoTrackingAsync(id, ct);
             return request is null
                 ? Results.NotFound()
                 : Results.Ok(AssistanceRequestResponse.FromEntity(request));
@@ -120,10 +120,12 @@ internal static class AssistanceRequestEndpoints
 
         group.MapGet("/", async (
             [Description("Optional status filter (e.g., Searching, Accepted, NoProviderFound).")] AssistanceRequestStatus? status,
+            [Description("Optional number of records to skip for pagination.")] int? skip,
+            [Description("Optional maximum number of records to return (1-500, default 200).")] int? take,
             IAssistanceRequestRepository repository,
             CancellationToken ct) =>
         {
-            var requests = await repository.ListByStatusAsync(status, ct);
+            var requests = await repository.ListByStatusAsync(status, skip, take, ct);
             return Results.Ok(requests.Select(AssistanceRequestResponse.FromEntity));
         })
         .WithName("ListAssistanceRequests")

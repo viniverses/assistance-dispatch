@@ -8,4 +8,5 @@ public sealed class DispatchOptions
     public int RoundTimeoutSeconds { get; set; } = 60;
     public int ArrivalTimeoutMinutes { get; set; } = 30;
     public int MaxLocationAgeMinutes { get; set; } = 2;
+    public int MaxCandidatesPerRound { get; set; } = 50;
 }

@@ -91,6 +91,12 @@ namespace AssistanceDispatch.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("status");
 
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.ComplexProperty(typeof(Dictionary<string, object>), "EstimatedPrice", "AssistanceDispatch.Domain.Entities.AssistanceRequest.EstimatedPrice#Money", b1 =>
                         {
                             b1.IsRequired();
@@ -123,8 +129,14 @@ namespace AssistanceDispatch.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Status")
-                        .HasDatabaseName("ix_assistance_requests_status");
+                    b.HasIndex("AcceptedProviderId");
+
+                    b.HasIndex("InsuredId")
+                        .HasDatabaseName("ix_assistance_requests_insured_id");
+
+                    b.HasIndex("Status", "CreatedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_assistance_requests_status_created_at");
 
                     b.ToTable("assistance_requests", (string)null);
                 });
@@ -162,6 +174,12 @@ namespace AssistanceDispatch.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(30)")
                         .HasColumnName("phone_number");
 
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.Property<int[]>("_supportedServices")
                         .IsRequired()
                         .HasColumnType("integer[]")
@@ -169,13 +187,24 @@ namespace AssistanceDispatch.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ActiveRequestId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_providers_active_request_id_unique")
+                        .HasFilter("active_request_id IS NOT NULL");
+
                     b.HasIndex("LastLocation")
                         .HasDatabaseName("ix_providers_last_location_gist");
 
                     NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("LastLocation"), "GIST");
 
-                    b.HasIndex("IsAvailable", "ActiveRequestId")
-                        .HasDatabaseName("ix_providers_availability");
+                    b.HasIndex("LocationUpdatedAt")
+                        .HasDatabaseName("ix_providers_available_location")
+                        .HasFilter("is_available = TRUE AND active_request_id IS NULL");
+
+                    b.HasIndex("_supportedServices")
+                        .HasDatabaseName("ix_providers_supported_services_gin");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("_supportedServices"), "GIN");
 
                     b.ToTable("providers", (string)null);
                 });
@@ -406,6 +435,12 @@ namespace AssistanceDispatch.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("AssistanceDispatch.Domain.Entities.AssistanceRequest", b =>
                 {
+                    b.HasOne("AssistanceDispatch.Domain.Entities.Provider", null)
+                        .WithMany()
+                        .HasForeignKey("AcceptedProviderId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_assistance_requests_accepted_provider_id");
+
                     b.OwnsOne("AssistanceDispatch.Domain.ValueObjects.VehicleInfo", "Vehicle", b1 =>
                         {
                             b1.Property<Guid>("AssistanceRequestId")
@@ -437,6 +472,15 @@ namespace AssistanceDispatch.Infrastructure.Persistence.Migrations
                         });
 
                     b.Navigation("Vehicle");
+                });
+
+            modelBuilder.Entity("AssistanceDispatch.Domain.Entities.Provider", b =>
+                {
+                    b.HasOne("AssistanceDispatch.Domain.Entities.AssistanceRequest", null)
+                        .WithMany()
+                        .HasForeignKey("ActiveRequestId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_providers_active_request_id");
                 });
 
             modelBuilder.Entity("MassTransit.EntityFrameworkCoreIntegration.OutboxMessage", b =>

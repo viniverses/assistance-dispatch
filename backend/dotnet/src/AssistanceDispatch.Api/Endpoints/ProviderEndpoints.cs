@@ -61,12 +61,14 @@ internal static class ProviderEndpoints
         .Produces<ProblemDetails>(StatusCodes.Status422UnprocessableEntity);
 
         group.MapGet("/", async (
+            [Description("Optional number of records to skip for pagination.")] int? skip,
+            [Description("Optional maximum number of records to return (1-500, default 200).")] int? take,
             IProviderRepository repository,
             TimeProvider timeProvider,
             CancellationToken ct) =>
         {
             var cutoff = timeProvider.GetUtcNow().AddMinutes(-5);
-            var providers = await repository.ListOnlineWithLocationAsync(cutoff, ct);
+            var providers = await repository.ListOnlineWithLocationAsync(cutoff, skip, take, ct);
             return Results.Ok(providers.Select(ProviderResponse.FromEntity));
         })
         .WithName("ListOnlineProviders")
@@ -79,7 +81,7 @@ internal static class ProviderEndpoints
             IProviderRepository repository,
             CancellationToken ct) =>
         {
-            var provider = await repository.GetByIdAsync(id, ct);
+            var provider = await repository.GetByIdNoTrackingAsync(id, ct);
             return provider is null
                 ? Results.NotFound()
                 : Results.Ok(ProviderResponse.FromEntity(provider));
