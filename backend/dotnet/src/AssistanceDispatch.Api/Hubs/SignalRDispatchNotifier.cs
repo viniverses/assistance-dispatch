@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace AssistanceDispatch.Api.Hubs;
 
-internal sealed class SignalRDispatchNotifier(IHubContext<DispatchHub> hubContext) : IDispatchNotifier
+internal sealed class SignalRDispatchNotifier(IHubContext<DispatchHub, IDispatchClient> hubContext) : IDispatchNotifier
 {
     public Task NotifyOfferSentAsync(
         Guid requestId,
@@ -14,10 +14,7 @@ internal sealed class SignalRDispatchNotifier(IHubContext<DispatchHub> hubContex
     {
         return hubContext.Clients
             .Group(DispatchHub.ProviderGroup(providerId))
-            .SendAsync(
-                "OfferReceived",
-                new { requestId, providerId, roundNumber, radiusKilometers },
-                ct);
+            .OfferReceived(new OfferReceivedMessage(requestId, providerId, roundNumber, radiusKilometers));
     }
 
     public Task NotifyRequestStatusChangedAsync(
@@ -28,15 +25,12 @@ internal sealed class SignalRDispatchNotifier(IHubContext<DispatchHub> hubContex
         string? currency = null,
         CancellationToken ct = default)
     {
-        var payload = new { requestId, status, providerId, finalAmount, currency };
+        var payload = new RequestStatusChangedMessage(requestId, status, providerId, finalAmount, currency);
 
-        return Task.WhenAll(
-            hubContext.Clients
-                .Group(DispatchHub.RequestGroup(requestId))
-                .SendAsync("RequestStatusChanged", payload, ct),
-            hubContext.Clients
-                .Group(DispatchHub.OperatorsGroup)
-                .SendAsync("RequestStatusChanged", payload, ct));
+        // Clients.Groups automatically deduplicates connections that belong to both groups.
+        return hubContext.Clients
+            .Groups([DispatchHub.RequestGroup(requestId), DispatchHub.OperatorsGroup])
+            .RequestStatusChanged(payload);
     }
 
     public Task NotifyOperatorNoProviderFoundAsync(
@@ -46,9 +40,6 @@ internal sealed class SignalRDispatchNotifier(IHubContext<DispatchHub> hubContex
     {
         return hubContext.Clients
             .Group(DispatchHub.OperatorsGroup)
-            .SendAsync(
-                "NoProviderFoundAlert",
-                new { requestId, occurredAt },
-                ct);
+            .NoProviderFoundAlert(new NoProviderFoundAlertMessage(requestId, occurredAt));
     }
 }

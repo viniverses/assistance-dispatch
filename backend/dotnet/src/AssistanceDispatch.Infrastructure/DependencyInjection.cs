@@ -92,6 +92,32 @@ public static class DependencyInjection
         services.AddScoped<IAssistanceRequestRepository, AssistanceRequestRepository>();
         services.AddScoped<IProviderRepository, ProviderRepository>();
         services.AddScoped<IEventPublisher, MassTransitEventPublisher>();
+        services.AddOptions<TariffOptions>()
+            .Configure(options =>
+            {
+                var section = configuration.GetSection(TariffOptions.SectionName);
+                var currency = section[nameof(TariffOptions.Currency)];
+                if (!string.IsNullOrWhiteSpace(currency))
+                {
+                    options.Currency = currency.Trim();
+                }
+
+                foreach (var child in section.GetSection(nameof(TariffOptions.Services)).GetChildren())
+                {
+                    if (decimal.TryParse(child[nameof(ServiceTariffItem.BaseFare)], CultureInfo.InvariantCulture, out var baseFare) &&
+                        decimal.TryParse(child[nameof(ServiceTariffItem.RatePerKm)], CultureInfo.InvariantCulture, out var ratePerKm) &&
+                        decimal.TryParse(child[nameof(ServiceTariffItem.MinimumFare)], CultureInfo.InvariantCulture, out var minFare))
+                    {
+                        options.Services[child.Key] = new ServiceTariffItem
+                        {
+                            BaseFare = baseFare,
+                            RatePerKm = ratePerKm,
+                            MinimumFare = minFare,
+                            Currency = child[nameof(ServiceTariffItem.Currency)]
+                        };
+                    }
+                }
+            });
         services.AddSingleton<IServiceTariffProvider, DefaultServiceTariffProvider>();
 
         if (enableDispatchWorkers)

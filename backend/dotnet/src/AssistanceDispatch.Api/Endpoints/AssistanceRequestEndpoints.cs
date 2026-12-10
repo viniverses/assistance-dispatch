@@ -151,6 +151,7 @@ internal static class AssistanceRequestEndpoints
             "Attempts to assign the request to the provider using an atomic database update. " +
             "Only one provider can succeed while the request is in Searching status; concurrent attempts receive 409 Conflict.")
         .Produces<AcceptAssistanceRequestResult>(StatusCodes.Status200OK)
+        .Produces<ProblemDetails>(StatusCodes.Status404NotFound)
         .Produces<AcceptAssistanceRequestResult>(StatusCodes.Status409Conflict)
         .Produces<ProblemDetails>(StatusCodes.Status422UnprocessableEntity);
 
@@ -168,6 +169,7 @@ internal static class AssistanceRequestEndpoints
         .WithDescription(
             "Explicitly declines an offer for the given provider while keeping the request available to other eligible providers in the current round.")
         .Produces(StatusCodes.Status204NoContent)
+        .Produces<ProblemDetails>(StatusCodes.Status404NotFound)
         .Produces<ProblemDetails>(StatusCodes.Status422UnprocessableEntity);
 
         group.MapPost("/{id:guid}/start", async (
@@ -184,6 +186,9 @@ internal static class AssistanceRequestEndpoints
         .WithDescription(
             "Transitions an Accepted request to InProgress when the assigned provider arrives on site, cancelling the arrival timeout.")
         .Produces(StatusCodes.Status204NoContent)
+        .Produces<ProblemDetails>(StatusCodes.Status403Forbidden)
+        .Produces<ProblemDetails>(StatusCodes.Status404NotFound)
+        .Produces<ProblemDetails>(StatusCodes.Status409Conflict)
         .Produces<ProblemDetails>(StatusCodes.Status422UnprocessableEntity);
 
         group.MapPost("/{id:guid}/complete", async (
@@ -202,6 +207,9 @@ internal static class AssistanceRequestEndpoints
         .WithDescription(
             "Transitions an InProgress request to Completed, computes the final price from actual distance, and releases the provider.")
         .Produces<CompleteServiceResult>(StatusCodes.Status200OK)
+        .Produces<ProblemDetails>(StatusCodes.Status403Forbidden)
+        .Produces<ProblemDetails>(StatusCodes.Status404NotFound)
+        .Produces<ProblemDetails>(StatusCodes.Status409Conflict)
         .Produces<ProblemDetails>(StatusCodes.Status422UnprocessableEntity);
 
         group.MapPost("/{id:guid}/cancel", async (
@@ -216,8 +224,10 @@ internal static class AssistanceRequestEndpoints
         .WithName("CancelAssistanceRequest")
         .WithSummary("Cancel an assistance request")
         .WithDescription(
-            "Cancels an assistance request in Searching or Accepted status and releases any assigned provider.")
+            "Cancels an assistance request in Searching, Accepted, or NoProviderFound status and releases any assigned provider.")
         .Produces(StatusCodes.Status204NoContent)
+        .Produces<ProblemDetails>(StatusCodes.Status404NotFound)
+        .Produces<ProblemDetails>(StatusCodes.Status409Conflict)
         .Produces<ProblemDetails>(StatusCodes.Status422UnprocessableEntity);
 
         group.MapPost("/{id:guid}/reopen-search", async (
@@ -233,6 +243,8 @@ internal static class AssistanceRequestEndpoints
         .WithDescription(
             "Transitions a request from NoProviderFound or Accepted back to Searching, releases any previously assigned provider, and restarts expanding-radius dispatch rounds.")
         .Produces(StatusCodes.Status204NoContent)
+        .Produces<ProblemDetails>(StatusCodes.Status404NotFound)
+        .Produces<ProblemDetails>(StatusCodes.Status409Conflict)
         .Produces<ProblemDetails>(StatusCodes.Status422UnprocessableEntity);
 
         return app;

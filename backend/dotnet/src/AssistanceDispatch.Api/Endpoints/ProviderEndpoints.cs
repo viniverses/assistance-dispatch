@@ -3,7 +3,9 @@ using AssistanceDispatch.Application.Interfaces;
 using AssistanceDispatch.Application.UseCases.Providers;
 using AssistanceDispatch.Domain.Entities;
 using AssistanceDispatch.Domain.Enums;
+using AssistanceDispatch.Infrastructure.Messaging;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace AssistanceDispatch.Api.Endpoints;
 
@@ -64,10 +66,11 @@ internal static class ProviderEndpoints
             [Description("Optional number of records to skip for pagination.")] int? skip,
             [Description("Optional maximum number of records to return (1-500, default 200).")] int? take,
             IProviderRepository repository,
+            IOptions<DispatchOptions> dispatchOptions,
             TimeProvider timeProvider,
             CancellationToken ct) =>
         {
-            var cutoff = timeProvider.GetUtcNow().AddMinutes(-5);
+            var cutoff = timeProvider.GetUtcNow().AddMinutes(-dispatchOptions.Value.MaxLocationAgeMinutes);
             var providers = await repository.ListOnlineWithLocationAsync(cutoff, skip, take, ct);
             return Results.Ok(providers.Select(ProviderResponse.FromEntity));
         })
@@ -105,6 +108,7 @@ internal static class ProviderEndpoints
         .WithSummary("Toggle provider availability")
         .WithDescription("Marks a provider as available or unavailable to receive new dispatch offers.")
         .Produces(StatusCodes.Status204NoContent)
+        .Produces<ProblemDetails>(StatusCodes.Status404NotFound)
         .Produces<ProblemDetails>(StatusCodes.Status422UnprocessableEntity);
 
         group.MapPut("/{id:guid}/location", async (
@@ -121,6 +125,7 @@ internal static class ProviderEndpoints
         .WithDescription(
             "Updates the provider's latest GPS coordinates and freshness timestamp. Allowed only while available or on an active request.")
         .Produces(StatusCodes.Status204NoContent)
+        .Produces<ProblemDetails>(StatusCodes.Status404NotFound)
         .Produces<ProblemDetails>(StatusCodes.Status422UnprocessableEntity);
 
         return app;

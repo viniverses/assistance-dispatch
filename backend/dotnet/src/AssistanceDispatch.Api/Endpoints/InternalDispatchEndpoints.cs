@@ -1,33 +1,28 @@
 using System.Security.Cryptography;
 using System.Text;
 using AssistanceDispatch.Application.Interfaces;
+using AssistanceDispatch.Infrastructure.Messaging;
 
 namespace AssistanceDispatch.Api.Endpoints;
 
-internal sealed record InternalOfferNotice(Guid RequestId, Guid ProviderId, int RoundNumber, decimal RadiusKilometers);
-
-internal sealed record InternalStatusNotice(
-    Guid RequestId,
-    string Status,
-    Guid? ProviderId,
-    decimal? FinalAmount,
-    string? Currency);
-
-internal sealed record InternalNoProviderNotice(Guid RequestId, DateTimeOffset OccurredAt);
-
 internal static class InternalDispatchEndpoints
 {
-    private const string WorkerTokenHeader = "X-Dispatch-Worker-Token";
-
     public static IEndpointRouteBuilder MapInternalDispatchEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/internal/dispatch")
+        var group = app.MapGroup(InternalDispatchConstants.BaseRoute)
             .ExcludeFromDescription()
             .AddEndpointFilter(async (context, next) =>
             {
-                var configuration = context.HttpContext.RequestServices.GetRequiredService<IConfiguration>();
+                var services = context.HttpContext.RequestServices;
+                var configuration = services.GetRequiredService<IConfiguration>();
                 if (!IsAuthorized(context.HttpContext.Request, configuration))
                 {
+                    var logger = services.GetRequiredService<ILoggerFactory>()
+                        .CreateLogger(typeof(InternalDispatchEndpoints).FullName!);
+                    logger.LogWarning(
+                        "Rejected unauthorized internal dispatch callback on {Path} from {RemoteIp}.",
+                        context.HttpContext.Request.Path,
+                        context.HttpContext.Connection.RemoteIpAddress);
                     return Results.Unauthorized();
                 }
 
@@ -81,15 +76,15 @@ internal static class InternalDispatchEndpoints
     private static bool IsAuthorized(HttpRequest request, IConfiguration configuration)
     {
         var expectedToken = configuration["DispatchWorker:Token"];
-        var providedToken = request.Headers[WorkerTokenHeader].ToString();
+        var providedToken = request.Headers[InternalDispatchConstants.WorkerTokenHeader].ToString();
         if (string.IsNullOrEmpty(expectedToken) || string.IsNullOrEmpty(providedToken))
         {
             return false;
         }
 
-        var expectedBytes = Encoding.UTF8.GetBytes(expectedToken);
-        var providedBytes = Encoding.UTF8.GetBytes(providedToken);
-        return expectedBytes.Length == providedBytes.Length &&
-            CryptographicOperations.FixedTimeEquals(expectedBytes, providedBytes);
+        // Hash both tokens to fixed 32-byte digests to prevent length timing leakage.
+        var expectedHash = SHA256.HashData(Encoding.UTF8.GetBytes(expectedToken));
+        var providedHash = SHA256.HashData(Encoding.UTF8.GetBytes(providedToken));
+        return CryptographicOperations.FixedTimeEquals(expectedHash, providedHash);
     }
 }

@@ -1,6 +1,7 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
+COPY Directory.Packages.props ./
 COPY src/AssistanceDispatch.Domain/AssistanceDispatch.Domain.csproj src/AssistanceDispatch.Domain/
 COPY src/AssistanceDispatch.Application/AssistanceDispatch.Application.csproj src/AssistanceDispatch.Application/
 COPY src/AssistanceDispatch.Infrastructure/AssistanceDispatch.Infrastructure.csproj src/AssistanceDispatch.Infrastructure/

@@ -2,7 +2,31 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace AssistanceDispatch.Api.Hubs;
 
-public sealed class DispatchHub : Hub
+public sealed record OfferReceivedMessage(
+    Guid RequestId,
+    Guid ProviderId,
+    int RoundNumber,
+    decimal RadiusKilometers);
+
+public sealed record RequestStatusChangedMessage(
+    Guid RequestId,
+    string Status,
+    Guid? ProviderId,
+    decimal? FinalAmount,
+    string? Currency);
+
+public sealed record NoProviderFoundAlertMessage(
+    Guid RequestId,
+    DateTimeOffset OccurredAt);
+
+public interface IDispatchClient
+{
+    Task OfferReceived(OfferReceivedMessage payload);
+    Task RequestStatusChanged(RequestStatusChangedMessage payload);
+    Task NoProviderFoundAlert(NoProviderFoundAlertMessage payload);
+}
+
+public sealed class DispatchHub : Hub<IDispatchClient>
 {
     public const string OperatorsGroup = "operators";
 

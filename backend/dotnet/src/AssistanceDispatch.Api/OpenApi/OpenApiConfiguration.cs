@@ -95,8 +95,10 @@ internal static class OpenApiConfiguration
               "serviceType": "TowTruck",
               "originLatitude": -23.55052,
               "originLongitude": -46.633308,
+              "originAddress": "Praca da Se, Sao Paulo - SP",
               "destinationLatitude": -23.561414,
               "destinationLongitude": -46.6558819,
+              "destinationAddress": "Av. Paulista, 1578 - Sao Paulo - SP",
               "vehiclePlate": "ABC1D23",
               "vehicleModel": "Toyota Corolla",
               "vehicleColor": "White"
@@ -170,7 +172,8 @@ internal static class OpenApiConfiguration
             return """
             {
               "name": "Carlos Tow Services",
-              "supportedServices": ["TowTruck", "Flatbed"]
+              "supportedServices": ["TowTruck", "Flatbed"],
+              "phoneNumber": "+55 11 99876-5432"
             }
             """;
         }

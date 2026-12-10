@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using AssistanceDispatch.Api.Endpoints;
 using AssistanceDispatch.Api.Health;
 using AssistanceDispatch.Api.Hubs;
@@ -7,21 +8,52 @@ using AssistanceDispatch.Api.OpenApi;
 using AssistanceDispatch.Application;
 using AssistanceDispatch.Application.Interfaces;
 using AssistanceDispatch.Infrastructure;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
 var port = Environment.GetEnvironmentVariable("PORT");
-if (!string.IsNullOrWhiteSpace(port))
+var httpPorts = Environment.GetEnvironmentVariable("ASPNETCORE_HTTP_PORTS");
+if (!string.IsNullOrWhiteSpace(port) && string.IsNullOrWhiteSpace(httpPorts))
 {
     builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 }
 
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 builder.Services.AddApiOpenApi();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();
-builder.Services.AddSignalR();
+builder.Services.AddSignalR()
+    .AddJsonProtocol(options =>
+    {
+        options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    });
 builder.Services.AddSingleton<IDispatchNotifier, SignalRDispatchNotifier>();
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
+    {
+        var key = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = builder.Configuration.GetValue("RateLimiting:PermitLimitPerMinute", 240),
+            Window = TimeSpan.FromMinutes(1),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        });
+    });
+});
 
 builder.Services.AddCors(options =>
 {
@@ -31,7 +63,13 @@ builder.Services.AddCors(options =>
         var frontendOrigins = (string.IsNullOrWhiteSpace(configuredOrigins) ? "http://localhost:3000" : configuredOrigins)
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(origin => origin.TrimEnd('/'))
+            .Where(origin => !string.Equals(origin, "*", StringComparison.Ordinal))
             .ToArray();
+
+        if (frontendOrigins.Length == 0)
+        {
+            throw new InvalidOperationException("Frontend:Origins must specify explicit origins when AllowCredentials is enabled.");
+        }
 
         policy
             .WithOrigins(frontendOrigins)
@@ -42,7 +80,7 @@ builder.Services.AddCors(options =>
 });
 
 builder.Services.AddHealthChecks()
-    .AddCheck<PostgresHealthCheck>("postgres");
+    .AddCheck<PostgresHealthCheck>("postgres", tags: ["ready"]);
 
 builder.Services.AddApplication();
 var externalDispatchWorker = builder.Configuration.GetValue<bool>("DispatchWorker:External");
@@ -55,6 +93,13 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 
 var app = builder.Build();
 
+if (externalDispatchWorker && string.IsNullOrWhiteSpace(app.Configuration["DispatchWorker:Token"]))
+{
+    app.Logger.LogWarning(
+        "DispatchWorker:External is enabled, but DispatchWorker:Token is not configured. All internal dispatch callbacks will be rejected with 401.");
+}
+
+app.UseForwardedHeaders();
 app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())
@@ -67,16 +112,20 @@ if (app.Environment.IsDevelopment())
             .WithTheme(ScalarTheme.Default)
             .WithDefaultHttpClient(ScalarTarget.CSharp, ScalarClient.HttpClient);
     });
-}
-
-if (app.Environment.IsDevelopment())
-{
     app.UseHttpsRedirection();
+}
+else
+{
+    app.UseHsts();
 }
 
 app.UseCors("Frontend");
+app.UseRateLimiter();
 
 app.MapHealthChecks("/health");
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
+app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
+
 app.MapHub<DispatchHub>("/hubs/dispatch");
 if (externalDispatchWorker)
 {
