@@ -27,6 +27,14 @@ let maplibrePromise: Promise<MapLibreModule> | null = null;
 
 function loadMapLibre() {
   maplibrePromise ??= import("maplibre-gl")
+    .then((lib) => {
+      if (!lib.getWorkerUrl()) {
+        lib.setWorkerUrl(
+          `/maplibre-gl-worker.mjs?v=${encodeURIComponent(lib.getVersion())}`,
+        );
+      }
+      return lib;
+    })
     .catch((error) => {
       maplibrePromise = null;
       throw error;

@@ -42,3 +42,8 @@ next-env.d.ts
 
 .vercel
 .env*
+
+
+# generated maplibre-gl self-hosted worker files
+/public/maplibre-gl-worker.mjs
+/public/maplibre-gl-shared.mjs
