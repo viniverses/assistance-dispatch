@@ -24,10 +24,10 @@
 
 | App / Service | Live URL | Notes |
 | :--- | :--- | :--- |
-| **Client & Operator App** (`@dispatch/client`) | [assistance-dispatch-web.vercel.app](https://assistance-dispatch-web.vercel.app) | Request assistance, track live on map, and use the Operator Dashboard |
-| **Provider Console** (`@dispatch/provider`) | [assistance-dispatch-provider.vercel.app](https://assistance-dispatch-provider.vercel.app) | Register a unit, go online, and accept/execute live offers |
-| **API Docs (OpenAPI / Scalar)** | [assistance-dispatch-api.vercel.app/scalar/v1](https://assistance-dispatch-api.vercel.app/scalar/v1) | Interactive OpenAPI reference for the .NET 10 API |
-<!-- | **Walkthrough Video (60s)** | [Watch Demo](https://your-demo-video-url) | Full dispatch flow: request → expanding radius → atomic accept → live tracking | -->
+| **Client & Operator App** (`@dispatch/client`) | <a href="https://assistance-dispatch-web.vercel.app" target="_blank" rel="noopener noreferrer">assistance-dispatch-web.vercel.app</a> | Request assistance, track live on map, and use the Operator Dashboard |
+| **Provider Console** (`@dispatch/provider`) | <a href="https://assistance-dispatch-provider.vercel.app" target="_blank" rel="noopener noreferrer">assistance-dispatch-provider.vercel.app</a> | Register a unit, go online, and accept/execute live offers |
+| **API Docs (OpenAPI / Scalar)** | <a href="https://assistance-dispatch-api.vercel.app/scalar/v1" target="_blank" rel="noopener noreferrer">assistance-dispatch-api.vercel.app/scalar/v1</a> | Interactive OpenAPI reference for the .NET 10 API |
+<!-- | **Walkthrough Video (60s)** | <a href="https://your-demo-video-url" target="_blank" rel="noopener noreferrer">Watch Demo</a> | Full dispatch flow: request → expanding radius → atomic accept → live tracking | -->
 
 <!--
 ## Preview
