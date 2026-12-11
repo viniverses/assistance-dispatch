@@ -1,0 +1,28 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "ui": "tui",
+  "tasks": {
+    "sync:maplibre-worker": {
+      "outputs": ["public/maplibre-gl-worker.mjs", "public/maplibre-gl-shared.mjs"]
+    },
+    "build": {
+      "dependsOn": ["^build", "sync:maplibre-worker"],
+      "outputs": [".next/**", "!.next/cache/**"],
+      "env": ["NEXT_PUBLIC_API_URL", "NEXT_PUBLIC_GOOGLE_MAPS_API_KEY"]
+    },
+    "dev": {
+      "dependsOn": ["sync:maplibre-worker"],
+      "cache": false,
+      "persistent": true
+    },
+    "lint": {
+      "dependsOn": ["^build"]
+    },
+    "lint:fix": {
+      "cache": false
+    },
+    "typecheck": {
+      "dependsOn": ["^build"]
+    }
+  }
+}

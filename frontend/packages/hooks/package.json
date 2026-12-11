@@ -1,0 +1,30 @@
+{
+  "name": "@dispatch/hooks",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint",
+    "lint:fix": "eslint --fix",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@dispatch/api": "workspace:*",
+    "@dispatch/ui": "workspace:*",
+    "@microsoft/signalr": "^11.0.0"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@dispatch/config": "workspace:*",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "eslint": "^10",
+    "react": "19.3.1",
+    "typescript": "^5"
+  }
+}

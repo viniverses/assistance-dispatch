@@ -1,0 +1,35 @@
+{
+  "name": "@dispatch/provider",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "sync:maplibre-worker": "node ../../scripts/copy-maplibre-worker.mjs",
+    "dev": "node ../../scripts/copy-maplibre-worker.mjs && next dev --port 3001",
+    "build": "node ../../scripts/copy-maplibre-worker.mjs && next build",
+    "start": "next start --port 3001",
+    "lint": "eslint",
+    "lint:fix": "eslint --fix",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@dispatch/api": "workspace:*",
+    "@dispatch/hooks": "workspace:*",
+    "@dispatch/ui": "workspace:*",
+    "lucide-react": "^1.89.0",
+    "motion": "^15.0.2",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sonner": "^2.0.8"
+  },
+  "devDependencies": {
+    "@dispatch/config": "workspace:*",
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^10",
+    "tailwindcss": "4.3.3",
+    "typescript": "^5"
+  }
+}

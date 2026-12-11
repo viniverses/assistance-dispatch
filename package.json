@@ -1,0 +1,22 @@
+{
+  "name": "assistance-dispatch-dotnet",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev": "pnpm run infra:up && pnpm run db:migrate && pnpm run dev:apps",
+    "dev:apps": "concurrently --kill-others-on-fail --names api,sim,client,provider --prefix-colors magenta,yellow,cyan,green \"pnpm run dev:api\" \"pnpm run dev:simulator\" \"pnpm --dir frontend --filter @dispatch/client dev\" \"pnpm --dir frontend --filter @dispatch/provider dev\"",
+    "dev:api": "dotnet watch --project backend/dotnet/src/AssistanceDispatch.Api --non-interactive",
+    "dev:simulator": "dotnet run --project backend/dotnet/tools/ProviderSimulator",
+    "dev:frontend": "pnpm --dir frontend dev",
+    "db:migrate": "cd backend/dotnet && dotnet ef database update --project src/AssistanceDispatch.Infrastructure --startup-project src/AssistanceDispatch.Api",
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}

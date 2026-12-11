@@ -1,0 +1,9 @@
+node_modules/
+.next/
+.turbo/
+out/
+build/
+pnpm-lock.yaml
+*.tsbuildinfo
+apps/*/public/maplibre-gl-*.mjs
+packages/ui/src/components/map.tsx
