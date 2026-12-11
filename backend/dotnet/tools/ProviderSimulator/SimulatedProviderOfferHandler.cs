@@ -11,6 +11,7 @@ internal static class SimulatedProviderOfferHandler
     private const int FastMaxDelayMs = 4000;
     private const int HumanYieldMinDelayMs = 15000;
     private const int HumanYieldMaxDelayMs = 20000;
+    private const int EstimatedArrivalMinutes = 1;
 
     public static async Task HandleOfferAsync(
         HttpClient http,
@@ -65,7 +66,7 @@ internal static class SimulatedProviderOfferHandler
             return;
         }
 
-        var estimatedArrivalMinutes = Random.Shared.Next(2, 8);
+        const int estimatedArrivalMinutes = EstimatedArrivalMinutes;
         using var acceptResponse = await http.PostAsJsonAsync(
             $"api/requests/{requestId}/accept",
             new { providerId = provider.Id, estimatedArrivalMinutes },
