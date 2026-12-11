@@ -11,6 +11,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 
 [Live Demo](#live-demo) •
+[Preview](#preview) •
 [Highlights](#engineering-highlights) •
 [Architecture](#system-architecture) •
 [Lifecycle](#dispatch-lifecycle) •
@@ -29,15 +30,11 @@
 | **API Docs (OpenAPI / Scalar)** | <a href="https://assistance-dispatch-api.vercel.app/scalar/v1" target="_blank" rel="noopener noreferrer">assistance-dispatch-api.vercel.app/scalar/v1</a> | Interactive OpenAPI reference for the .NET 10 API |
 <!-- | **Walkthrough Video (60s)** | <a href="https://your-demo-video-url" target="_blank" rel="noopener noreferrer">Watch Demo</a> | Full dispatch flow: request → expanding radius → atomic accept → live tracking | -->
 
-<!--
 ## Preview
-
-> Drop screenshots or a short GIF into `docs/assets/` and uncomment below:
 
 | Insured & Operator App (`:3000`) | Provider Console (`:3001`) |
 | :---: | :---: |
-| ![Client and Operator Dashboard](./docs/assets/client-preview.png) | ![Provider Console](./docs/assets/provider-preview.png) |
--->
+| ![Client and Operator Dashboard](https://assets.vncs.codes/projects/assistance-dispatch/demo-preview.webp) | ![Provider Console](https://assets.vncs.codes/projects/assistance-dispatch/provider-preview.webp) |
 
 ---
 
