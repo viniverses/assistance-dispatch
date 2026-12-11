@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using AssistanceDispatch.Domain.Enums;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -106,9 +107,14 @@ internal sealed class ProviderSimulatorWorker(
                         providerId = created.ProviderId;
                     }
 
+                    var supportedServices = seed.Services
+                        .Select(s => Enum.Parse<ServiceType>(s, ignoreCase: true))
+                        .ToArray();
+
                     var provider = new SimulatedProvider(
                         providerId,
                         seed.Name,
+                        supportedServices,
                         seed.Latitude,
                         seed.Longitude,
                         seed.AcceptChance);

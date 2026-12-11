@@ -24,10 +24,11 @@ builder.Services.AddHttpClient(SimulatorHttp.ClientName, client =>
     client.Timeout = TimeSpan.FromSeconds(15);
 });
 
-// Consume offers directly from RabbitMQ via a temporary auto-delete queue.
+// Consume offers and request creation/reopen events directly from RabbitMQ via a temporary auto-delete queue.
 builder.Services.AddMassTransit(x =>
 {
     x.AddConsumer<SimulatedProviderOfferConsumer>();
+    x.AddConsumer<SimulatedRequestFallbackConsumer>();
     x.UsingRabbitMq((context, cfg) =>
     {
         cfg.Host(new Uri(rabbitMqUrl));
@@ -36,6 +37,7 @@ builder.Services.AddMassTransit(x =>
             e.Durable = false;
             e.AutoDelete = true;
             e.ConfigureConsumer<SimulatedProviderOfferConsumer>(context);
+            e.ConfigureConsumer<SimulatedRequestFallbackConsumer>(context);
         });
     });
 });

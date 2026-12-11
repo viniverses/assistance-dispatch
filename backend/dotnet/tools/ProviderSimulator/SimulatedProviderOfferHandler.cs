@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using AssistanceDispatch.Domain.Enums;
 using Microsoft.Extensions.Logging;
 
 namespace ProviderSimulator;
@@ -11,6 +12,10 @@ internal static class SimulatedProviderOfferHandler
     private const int FastMaxDelayMs = 4000;
     private const int HumanYieldMinDelayMs = 15000;
     private const int HumanYieldMaxDelayMs = 20000;
+    private const int FallbackInitialMinDelayMs = 10000;
+    private const int FallbackInitialMaxDelayMs = 15000;
+    private const int FallbackRetryIntervalMs = 5000;
+    private const int FallbackMaxDurationSeconds = 50;
     private const int EstimatedArrivalMinutes = 1;
 
     public static async Task HandleOfferAsync(
@@ -23,7 +28,7 @@ internal static class SimulatedProviderOfferHandler
         ILogger logger,
         CancellationToken ct)
     {
-        var availableHumanCount = await CountAvailableHumanProvidersAsync(http, registry, logger, ct);
+        var (_, availableHumanCount) = await FetchOnlineProvidersSnapshotAsync(http, registry, logger, ct);
         var delayMs = availableHumanCount > 0
             ? Random.Shared.Next(HumanYieldMinDelayMs, HumanYieldMaxDelayMs)
             : Random.Shared.Next(FastMinDelayMs, FastMaxDelayMs);
@@ -52,7 +57,8 @@ internal static class SimulatedProviderOfferHandler
 
         await Task.Delay(delayMs, ct);
 
-        if (Random.Shared.NextDouble() > provider.AcceptChance)
+        // Only simulate random declines when a real provider is available; otherwise guarantee fast acceptance.
+        if (availableHumanCount > 0 && Random.Shared.NextDouble() > provider.AcceptChance)
         {
             using var declineResponse = await http.PostAsJsonAsync(
                 $"api/requests/{requestId}/decline",
@@ -66,6 +72,105 @@ internal static class SimulatedProviderOfferHandler
             return;
         }
 
+        await TryAcceptAndExecuteLifecycleAsync(http, provider, requestId, logger, ct);
+    }
+
+    public static async Task HandleFallbackAsync(
+        HttpClient http,
+        SimulatedProviderRegistry registry,
+        Guid requestId,
+        ServiceType serviceType,
+        double originLatitude,
+        double originLongitude,
+        Guid? excludedProviderId,
+        ILogger logger,
+        CancellationToken ct)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(FallbackMaxDurationSeconds);
+        var initialDelayMs = Random.Shared.Next(FallbackInitialMinDelayMs, FallbackInitialMaxDelayMs);
+
+        await Task.Delay(initialDelayMs, ct);
+
+        while (!ct.IsCancellationRequested)
+        {
+            var isSearching = await IsRequestStillSearchingAsync(http, requestId, logger, ct);
+            if (isSearching == false)
+            {
+                return;
+            }
+
+            if (isSearching == true)
+            {
+                var (onlineProviders, availableHumanCount) = await FetchOnlineProvidersSnapshotAsync(http, registry, logger, ct);
+                if (availableHumanCount > 0)
+                {
+                    logger.LogInformation(
+                        "[Fallback] Skipping auto-accept for request {RequestId}; {HumanCount} available human provider(s) online.",
+                        requestId,
+                        availableHumanCount);
+                    return;
+                }
+
+                var busyProviderIds = onlineProviders
+                    .Where(p => p.ActiveRequestId is not null)
+                    .Select(p => p.Id)
+                    .ToHashSet();
+
+                var candidates = registry.Values
+                    .Where(p =>
+                        p.Supports(serviceType) &&
+                        p.Id != excludedProviderId &&
+                        !busyProviderIds.Contains(p.Id))
+                    .OrderBy(p => CalculateDistanceKm(p.Latitude, p.Longitude, originLatitude, originLongitude))
+                    .ToArray();
+
+                foreach (var candidate in candidates)
+                {
+                    logger.LogInformation(
+                        "[Fallback] No human providers online; {ProviderName} auto-accepting request {RequestId} ({ServiceType}) within 1-minute SLA.",
+                        candidate.Name,
+                        requestId,
+                        serviceType);
+
+                    var accepted = await TryAcceptAndExecuteLifecycleAsync(http, candidate, requestId, logger, ct);
+                    if (accepted)
+                    {
+                        return;
+                    }
+
+                    // If another provider won the request in the meantime, stop immediately.
+                    if (await IsRequestStillSearchingAsync(http, requestId, logger, ct) == false)
+                    {
+                        return;
+                    }
+                }
+            }
+
+            var remaining = deadline - DateTimeOffset.UtcNow;
+            if (remaining <= TimeSpan.Zero)
+            {
+                logger.LogWarning(
+                    "[Fallback] Could not auto-accept request {RequestId} ({ServiceType}) before the {MaxSeconds}s fallback window expired.",
+                    requestId,
+                    serviceType,
+                    FallbackMaxDurationSeconds);
+                return;
+            }
+
+            var retryDelay = remaining < TimeSpan.FromMilliseconds(FallbackRetryIntervalMs)
+                ? remaining
+                : TimeSpan.FromMilliseconds(FallbackRetryIntervalMs);
+            await Task.Delay(retryDelay, ct);
+        }
+    }
+
+    private static async Task<bool> TryAcceptAndExecuteLifecycleAsync(
+        HttpClient http,
+        SimulatedProvider provider,
+        Guid requestId,
+        ILogger logger,
+        CancellationToken ct)
+    {
         const int estimatedArrivalMinutes = EstimatedArrivalMinutes;
         using var acceptResponse = await http.PostAsJsonAsync(
             $"api/requests/{requestId}/accept",
@@ -75,10 +180,10 @@ internal static class SimulatedProviderOfferHandler
         if (acceptResponse.StatusCode == HttpStatusCode.Conflict)
         {
             logger.LogInformation(
-                "[Lost Race] {ProviderName} tried to accept request {RequestId}, but another provider won (409).",
+                "[Lost Race] {ProviderName} tried to accept request {RequestId}, but another provider won or provider is busy (409).",
                 provider.Name,
                 requestId);
-            return;
+            return false;
         }
 
         if (!acceptResponse.IsSuccessStatusCode)
@@ -88,7 +193,7 @@ internal static class SimulatedProviderOfferHandler
                 provider.Name,
                 (int)acceptResponse.StatusCode,
                 requestId);
-            return;
+            return false;
         }
 
         logger.LogInformation(
@@ -111,7 +216,7 @@ internal static class SimulatedProviderOfferHandler
 
         if (!started)
         {
-            return;
+            return true;
         }
 
         logger.LogInformation("[InProgress] {ProviderName} arrived and started service for request {RequestId}.", provider.Name, requestId);
@@ -137,9 +242,45 @@ internal static class SimulatedProviderOfferHandler
                 requestId,
                 actualDistance);
         }
+
+        return true;
     }
 
-    private static async Task<int> CountAvailableHumanProvidersAsync(
+    private static async Task<bool?> IsRequestStillSearchingAsync(
+        HttpClient http,
+        Guid requestId,
+        ILogger logger,
+        CancellationToken ct)
+    {
+        try
+        {
+            using var response = await http.GetAsync($"api/requests/{requestId}", ct);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return false;
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            var request = await response.Content.ReadFromJsonAsync<RequestStatusDto>(ct);
+            if (request is null)
+            {
+                return null;
+            }
+
+            return string.Equals(request.Status, nameof(AssistanceRequestStatus.Searching), StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogDebug(ex, "Could not query status for request {RequestId} during fallback check.", requestId);
+            return null;
+        }
+    }
+
+    private static async Task<(IReadOnlyList<OnlineProviderDto> OnlineProviders, int AvailableHumanCount)> FetchOnlineProvidersSnapshotAsync(
         HttpClient http,
         SimulatedProviderRegistry registry,
         ILogger logger,
@@ -150,23 +291,42 @@ internal static class SimulatedProviderOfferHandler
             using var response = await http.GetAsync("api/providers", ct);
             if (!response.IsSuccessStatusCode)
             {
-                return 0;
+                return ([], 0);
             }
 
             var onlineProviders = await response.Content.ReadFromJsonAsync<List<OnlineProviderDto>>(ct);
             if (onlineProviders is null || onlineProviders.Count == 0)
             {
-                return 0;
+                return ([], 0);
             }
 
-            return onlineProviders.Count(p => !registry.ContainsId(p.Id) && p.ActiveRequestId is null);
+            var availableHumanCount = onlineProviders.Count(p =>
+                !registry.ContainsId(p.Id) &&
+                !registry.ContainsName(p.Name) &&
+                p.ActiveRequestId is null);
+
+            return (onlineProviders, availableHumanCount);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogDebug(ex, "Could not query online providers for adaptive delay; falling back to fast mode.");
-            return 0;
+            return ([], 0);
         }
     }
+
+    private static double CalculateDistanceKm(double lat1, double lon1, double lat2, double lon2)
+    {
+        const double earthRadiusKm = 6371.0;
+        var dLat = DegreesToRadians(lat2 - lat1);
+        var dLon = DegreesToRadians(lon2 - lon1);
+        var a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) +
+                Math.Cos(DegreesToRadians(lat1)) * Math.Cos(DegreesToRadians(lat2)) *
+                Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
+        var c = 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
+        return earthRadiusKm * c;
+    }
+
+    private static double DegreesToRadians(double degrees) => degrees * (Math.PI / 180.0);
 
     private static async Task<bool> PostStepWithRetryAsync<TPayload>(
         HttpClient http,
