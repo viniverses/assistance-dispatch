@@ -105,14 +105,6 @@ app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
-    app.MapScalarApiReference(options =>
-    {
-        options
-            .WithTitle("Assistance Dispatch API")
-            .WithTheme(ScalarTheme.Default)
-            .WithDefaultHttpClient(ScalarTarget.CSharp, ScalarClient.HttpClient);
-    });
     app.UseHttpsRedirection();
 }
 else
@@ -122,6 +114,18 @@ else
 
 app.UseCors("Frontend");
 app.UseRateLimiter();
+
+if (app.Configuration.GetValue("OpenApi:Enabled", true))
+{
+    app.MapOpenApi();
+    app.MapScalarApiReference(options =>
+    {
+        options
+            .WithTitle("Assistance Dispatch API")
+            .WithTheme(ScalarTheme.Default)
+            .WithDefaultHttpClient(ScalarTarget.CSharp, ScalarClient.HttpClient);
+    });
+}
 
 app.MapHealthChecks("/health");
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
