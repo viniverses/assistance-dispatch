@@ -24,9 +24,9 @@
 
 | App / Service | Live URL | Notes |
 | :--- | :--- | :--- |
-| **Client & Operator App** (`@dispatch/client`) | [Open Client App](https://your-client-app.vercel.app) | Request assistance, track live on map, and use the Operator Dashboard |
-| **Provider Console** (`@dispatch/provider`) | [Open Provider Console](https://your-provider-app.vercel.app) | Register a unit, go online, and accept/execute live offers |
-| **API Docs (Scalar / OpenAPI)** | [Open API Docs](https://your-api.vercel.app/scalar/v1) | Interactive REST API reference & health probes |
+| **Client & Operator App** (`@dispatch/client`) | [assistance-dispatch-web.vercel.app](https://assistance-dispatch-web.vercel.app) | Request assistance, track live on map, and use the Operator Dashboard |
+| **Provider Console** (`@dispatch/provider`) | [assistance-dispatch-provider.vercel.app](https://assistance-dispatch-provider.vercel.app) | Register a unit, go online, and accept/execute live offers |
+| **API Health Probe** | [assistance-dispatch-api.vercel.app/health](https://assistance-dispatch-api.vercel.app/health) | Live .NET 10 API & PostgreSQL/PostGIS health check *(Scalar docs enabled in local Development)* |
 <!-- | **Walkthrough Video (60s)** | [Watch Demo](https://your-demo-video-url) | Full dispatch flow: request → expanding radius → atomic accept → live tracking | -->
 
 <!--
