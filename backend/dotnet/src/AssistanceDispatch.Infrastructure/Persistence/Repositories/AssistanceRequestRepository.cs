@@ -49,6 +49,7 @@ internal sealed class AssistanceRequestRepository(AppDbContext dbContext) : IAss
         Guid requestId,
         Guid providerId,
         DateTimeOffset acceptedAt,
+        int? estimatedArrivalMinutes = null,
         CancellationToken ct = default)
     {
         var affectedRows = await dbContext.AssistanceRequests
@@ -57,7 +58,8 @@ internal sealed class AssistanceRequestRepository(AppDbContext dbContext) : IAss
                 setters => setters
                     .SetProperty(r => r.Status, AssistanceRequestStatus.Accepted)
                     .SetProperty(r => r.AcceptedProviderId, providerId)
-                    .SetProperty(r => r.AcceptedAt, acceptedAt),
+                    .SetProperty(r => r.AcceptedAt, acceptedAt)
+                    .SetProperty(r => r.EstimatedArrivalMinutes, estimatedArrivalMinutes),
                 ct);
 
         return affectedRows == 1;

@@ -11,10 +11,16 @@ internal sealed class ProviderSimulatorWorker(
 {
     private static readonly ProviderSeed[] Seeds =
     [
-        new("Carlos Tow (Near ~2.5km)", "+55 (11) 98742-1045", ["TowTruck", "Flatbed"], -23.561414, -46.6558819, AcceptChance: 0.75),
-        new("Ana Tow (Near ~3.0km)", "+55 (11) 99123-4480", ["TowTruck"], -23.5355, -46.6500, AcceptChance: 0.75),
-        new("Bruno Flatbed (Mid ~9.5km)", "+55 (11) 97415-8821", ["TowTruck", "Flatbed"], -23.626111, -46.656389, AcceptChance: 0.90),
-        new("Diana Taxi (Near ~2.0km)", "+55 (11) 96330-2219", ["Taxi"], -23.5450, -46.6480, AcceptChance: 0.85)
+        new("Auto Socorro Paulista #01", "+55 (11) 98742-1045", ["TowTruck", "Flatbed"], -23.561414, -46.655882, AcceptChance: 0.80),
+        new("Guincho Bandeirantes #04", "+55 (11) 99123-4480", ["TowTruck"], -23.535500, -46.650000, AcceptChance: 0.75),
+        new("Plataforma Sul Express #07", "+55 (11) 97415-8821", ["TowTruck", "Flatbed"], -23.626111, -46.656389, AcceptChance: 0.90),
+        new("Rádio Táxi Jardins #12", "+55 (11) 96330-2219", ["Taxi"], -23.545000, -46.648000, AcceptChance: 0.85),
+        new("Resgate Pinheiros #02", "+55 (11) 98214-7730", ["TowTruck", "Flatbed"], -23.566800, -46.692800, AcceptChance: 0.80),
+        new("Guincho Tatuapé 24h #09", "+55 (11) 99451-3108", ["TowTruck"], -23.540600, -46.576600, AcceptChance: 0.80),
+        new("Plataforma Barra Funda #05", "+55 (11) 97608-5592", ["Flatbed", "TowTruck"], -23.525500, -46.667500, AcceptChance: 0.85),
+        new("Táxi Metropolitano Vila Mariana #18", "+55 (11) 96890-4127", ["Taxi"], -23.589500, -46.634700, AcceptChance: 0.85),
+        new("Socorro Express Mooca #06", "+55 (11) 98537-6041", ["TowTruck"], -23.554200, -46.597500, AcceptChance: 0.75),
+        new("Táxi Executivo Santana #21", "+55 (11) 99276-1984", ["Taxi"], -23.502300, -46.625100, AcceptChance: 0.85)
     ];
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

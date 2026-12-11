@@ -11,6 +11,8 @@ internal sealed class SimulatedProviderRegistry
 
     public IEnumerable<SimulatedProvider> Values => _providers.Values;
 
+    public bool ContainsId(Guid id) => _providers.ContainsKey(id);
+
     public bool ContainsName(string name) => _idsByName.ContainsKey(name);
 
     public void Add(SimulatedProvider provider)

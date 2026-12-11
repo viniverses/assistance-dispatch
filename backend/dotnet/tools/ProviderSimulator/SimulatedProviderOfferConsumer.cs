@@ -37,6 +37,7 @@ internal sealed class SimulatedProviderOfferConsumer(
                 using var http = httpClientFactory.CreateClient(SimulatorHttp.ClientName);
                 await SimulatedProviderOfferHandler.HandleOfferAsync(
                     http,
+                    providers,
                     provider,
                     offer.RequestId,
                     offer.RoundNumber,

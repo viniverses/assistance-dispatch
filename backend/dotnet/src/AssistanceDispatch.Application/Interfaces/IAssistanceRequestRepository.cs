@@ -13,5 +13,10 @@ public interface IAssistanceRequestRepository
         int? skip = null,
         int? take = null,
         CancellationToken ct = default);
-    Task<bool> TryAcceptAtomicallyAsync(Guid requestId, Guid providerId, DateTimeOffset acceptedAt, CancellationToken ct = default);
+    Task<bool> TryAcceptAtomicallyAsync(
+        Guid requestId,
+        Guid providerId,
+        DateTimeOffset acceptedAt,
+        int? estimatedArrivalMinutes = null,
+        CancellationToken ct = default);
 }

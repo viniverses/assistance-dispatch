@@ -1,10 +1,14 @@
 using AssistanceDispatch.Application.Interfaces;
 using AssistanceDispatch.Application.Messaging;
+using AssistanceDispatch.Domain.Entities;
 using AssistanceDispatch.Domain.Exceptions;
 
 namespace AssistanceDispatch.Application.UseCases.Requests;
 
-public sealed record AcceptAssistanceRequestCommand(Guid RequestId, Guid ProviderId);
+public sealed record AcceptAssistanceRequestCommand(
+    Guid RequestId,
+    Guid ProviderId,
+    int? EstimatedArrivalMinutes = null);
 
 public sealed record AcceptAssistanceRequestResult(bool Accepted, string Message);
 
@@ -30,6 +34,8 @@ public sealed class AcceptAssistanceRequestUseCase(
             throw new DomainException("Provider ID is required.");
         }
 
+        AssistanceRequest.ValidateEstimatedArrivalMinutes(command.EstimatedArrivalMinutes);
+
         var existingRequest = await requestRepository.GetByIdAsync(command.RequestId, ct)
             ?? throw new NotFoundException($"Assistance request {command.RequestId} was not found.");
 
@@ -42,6 +48,7 @@ public sealed class AcceptAssistanceRequestUseCase(
                 command.RequestId,
                 command.ProviderId,
                 now,
+                command.EstimatedArrivalMinutes,
                 token);
 
             if (!requestAccepted)

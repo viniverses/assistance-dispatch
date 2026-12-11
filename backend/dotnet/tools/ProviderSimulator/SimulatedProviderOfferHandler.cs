@@ -7,9 +7,14 @@ namespace ProviderSimulator;
 internal static class SimulatedProviderOfferHandler
 {
     private const int MaxStepRetries = 3;
+    private const int FastMinDelayMs = 1500;
+    private const int FastMaxDelayMs = 4000;
+    private const int HumanYieldMinDelayMs = 15000;
+    private const int HumanYieldMaxDelayMs = 20000;
 
     public static async Task HandleOfferAsync(
         HttpClient http,
+        SimulatedProviderRegistry registry,
         SimulatedProvider provider,
         Guid requestId,
         int roundNumber,
@@ -17,14 +22,32 @@ internal static class SimulatedProviderOfferHandler
         ILogger logger,
         CancellationToken ct)
     {
-        var delayMs = Random.Shared.Next(1000, 4000);
-        logger.LogInformation(
-            "[Offer] {ProviderName} thinking for {DelayMs}ms on request {RequestId} (Round {RoundNumber}, {RadiusKm} km).",
-            provider.Name,
-            delayMs,
-            requestId,
-            roundNumber,
-            radiusKm);
+        var availableHumanCount = await CountAvailableHumanProvidersAsync(http, registry, logger, ct);
+        var delayMs = availableHumanCount > 0
+            ? Random.Shared.Next(HumanYieldMinDelayMs, HumanYieldMaxDelayMs)
+            : Random.Shared.Next(FastMinDelayMs, FastMaxDelayMs);
+
+        if (availableHumanCount > 0)
+        {
+            logger.LogInformation(
+                "[Offer] {ProviderName} detected {HumanCount} available human provider(s); yielding for {DelayMs}ms on request {RequestId} (Round {RoundNumber}, {RadiusKm} km).",
+                provider.Name,
+                availableHumanCount,
+                delayMs,
+                requestId,
+                roundNumber,
+                radiusKm);
+        }
+        else
+        {
+            logger.LogInformation(
+                "[Offer] {ProviderName} thinking for {DelayMs}ms on request {RequestId} (Round {RoundNumber}, {RadiusKm} km).",
+                provider.Name,
+                delayMs,
+                requestId,
+                roundNumber,
+                radiusKm);
+        }
 
         await Task.Delay(delayMs, ct);
 
@@ -42,9 +65,10 @@ internal static class SimulatedProviderOfferHandler
             return;
         }
 
+        var estimatedArrivalMinutes = Random.Shared.Next(2, 8);
         using var acceptResponse = await http.PostAsJsonAsync(
             $"api/requests/{requestId}/accept",
-            new { providerId = provider.Id },
+            new { providerId = provider.Id, estimatedArrivalMinutes },
             ct);
 
         if (acceptResponse.StatusCode == HttpStatusCode.Conflict)
@@ -66,9 +90,13 @@ internal static class SimulatedProviderOfferHandler
             return;
         }
 
-        logger.LogInformation("[Accepted] {ProviderName} accepted request {RequestId}.", provider.Name, requestId);
+        logger.LogInformation(
+            "[Accepted] {ProviderName} accepted request {RequestId} (ETA {EstimatedArrivalMinutes} min); driving to pick-up.",
+            provider.Name,
+            requestId,
+            estimatedArrivalMinutes);
 
-        await Task.Delay(TimeSpan.FromSeconds(10), ct);
+        await Task.Delay(TimeSpan.FromMinutes(estimatedArrivalMinutes), ct);
 
         var started = await PostStepWithRetryAsync(
             http,
@@ -107,6 +135,35 @@ internal static class SimulatedProviderOfferHandler
                 provider.Name,
                 requestId,
                 actualDistance);
+        }
+    }
+
+    private static async Task<int> CountAvailableHumanProvidersAsync(
+        HttpClient http,
+        SimulatedProviderRegistry registry,
+        ILogger logger,
+        CancellationToken ct)
+    {
+        try
+        {
+            using var response = await http.GetAsync("api/providers", ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                return 0;
+            }
+
+            var onlineProviders = await response.Content.ReadFromJsonAsync<List<OnlineProviderDto>>(ct);
+            if (onlineProviders is null || onlineProviders.Count == 0)
+            {
+                return 0;
+            }
+
+            return onlineProviders.Count(p => !registry.ContainsId(p.Id) && p.ActiveRequestId is null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogDebug(ex, "Could not query online providers for adaptive delay; falling back to fast mode.");
+            return 0;
         }
     }
 

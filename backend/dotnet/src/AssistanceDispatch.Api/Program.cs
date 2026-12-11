@@ -8,9 +8,10 @@ using AssistanceDispatch.Api.OpenApi;
 using AssistanceDispatch.Application;
 using AssistanceDispatch.Application.Interfaces;
 using AssistanceDispatch.Infrastructure;
+using AssistanceDispatch.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
-using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -60,7 +61,7 @@ builder.Services.AddCors(options =>
     options.AddPolicy("Frontend", policy =>
     {
         var configuredOrigins = builder.Configuration["Frontend:Origins"];
-        var frontendOrigins = (string.IsNullOrWhiteSpace(configuredOrigins) ? "http://localhost:3000" : configuredOrigins)
+        var frontendOrigins = (string.IsNullOrWhiteSpace(configuredOrigins) ? "http://localhost:3000,http://localhost:3001" : configuredOrigins)
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(origin => origin.TrimEnd('/'))
             .Where(origin => !string.Equals(origin, "*", StringComparison.Ordinal))
@@ -134,5 +135,12 @@ if (externalDispatchWorker)
 app.MapPricingEndpoints();
 app.MapAssistanceRequestEndpoints();
 app.MapProviderEndpoints();
+
+if (!EF.IsDesignTime && app.Configuration.GetValue("Database:AutoMigrate", true))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    await dbContext.Database.MigrateAsync();
+}
 
 app.Run();

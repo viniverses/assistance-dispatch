@@ -299,4 +299,36 @@ public class AssistanceRequestTests
         request.Accept(Guid.CreateVersion7(), Now.AddMinutes(1));
         Assert.Throws<DomainException>(() => request.EnsureCanDeclineOffer());
     }
+
+    [Fact]
+    public void Accept_WithEstimatedArrivalMinutes_ShouldComputeEstimatedArrivalAt_AndResetOnReopen()
+    {
+        var request = CreateTowTruckRequest();
+        var providerId = Guid.CreateVersion7();
+        var acceptedAt = Now.AddMinutes(2);
+        request.Confirm();
+
+        request.Accept(providerId, acceptedAt, estimatedArrivalMinutes: 12);
+
+        Assert.Equal(12, request.EstimatedArrivalMinutes);
+        Assert.Equal(acceptedAt.AddMinutes(12), request.EstimatedArrivalAt);
+
+        request.ReopenSearch();
+
+        Assert.Null(request.EstimatedArrivalMinutes);
+        Assert.Null(request.EstimatedArrivalAt);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    [InlineData(181)]
+    public void Accept_WithOutOfRangeEstimatedArrivalMinutes_ShouldThrowDomainException(int minutes)
+    {
+        var request = CreateTowTruckRequest();
+        request.Confirm();
+
+        Assert.Throws<DomainException>(() =>
+            request.Accept(Guid.CreateVersion7(), Now.AddMinutes(1), minutes));
+    }
 }

@@ -65,6 +65,10 @@ namespace AssistanceDispatch.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(300)")
                         .HasColumnName("destination_address");
 
+                    b.Property<int?>("EstimatedArrivalMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("estimated_arrival_minutes");
+
                     b.Property<Guid>("InsuredId")
                         .HasColumnType("uuid")
                         .HasColumnName("insured_id");

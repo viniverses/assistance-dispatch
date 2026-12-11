@@ -143,14 +143,19 @@ internal sealed class InMemoryRequestRepository : IAssistanceRequestRepository
         return Task.FromResult<IReadOnlyList<AssistanceRequest>>(list);
     }
 
-    public Task<bool> TryAcceptAtomicallyAsync(Guid requestId, Guid providerId, DateTimeOffset acceptedAt, CancellationToken ct = default)
+    public Task<bool> TryAcceptAtomicallyAsync(
+        Guid requestId,
+        Guid providerId,
+        DateTimeOffset acceptedAt,
+        int? estimatedArrivalMinutes = null,
+        CancellationToken ct = default)
     {
         if (!Items.TryGetValue(requestId, out var request) || request.Status != AssistanceRequestStatus.Searching)
         {
             return Task.FromResult(false);
         }
 
-        request.Accept(providerId, acceptedAt);
+        request.Accept(providerId, acceptedAt, estimatedArrivalMinutes);
         return Task.FromResult(true);
     }
 }

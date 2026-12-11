@@ -7,6 +7,8 @@ using AssistanceDispatch.Domain.Enums;
 using AssistanceDispatch.Domain.ValueObjects;
 using AssistanceDispatch.Infrastructure;
 using AssistanceDispatch.Infrastructure.Messaging;
+using AssistanceDispatch.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 
 var builder = Host.CreateApplicationBuilder(args);
 
@@ -24,7 +26,16 @@ builder.Services.AddHttpClient<IDispatchNotifier, ApiDispatchNotifier>(client =>
 });
 builder.Services.AddInfrastructure(builder.Configuration);
 
-await builder.Build().RunAsync();
+var host = builder.Build();
+
+if (!EF.IsDesignTime && host.Services.GetRequiredService<IConfiguration>().GetValue("Database:AutoMigrate", true))
+{
+    await using var scope = host.Services.CreateAsyncScope();
+    var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    await dbContext.Database.MigrateAsync();
+}
+
+await host.RunAsync();
 
 internal sealed class ApiDispatchNotifier(
     HttpClient http,

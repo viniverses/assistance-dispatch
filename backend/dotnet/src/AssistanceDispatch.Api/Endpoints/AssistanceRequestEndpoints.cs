@@ -9,7 +9,9 @@ namespace AssistanceDispatch.Api.Endpoints;
 
 internal sealed record AcceptRequestBody(
     [property: Description("Unique identifier of the provider accepting the request.")]
-    Guid ProviderId);
+    Guid ProviderId,
+    [property: Description("Optional estimated arrival time at pick-up in minutes (1 to 180).")]
+    int? EstimatedArrivalMinutes = null);
 
 internal sealed record DeclineRequestBody(
     [property: Description("Unique identifier of the provider declining the offer.")]
@@ -47,6 +49,8 @@ internal sealed record AssistanceRequestResponse(
     decimal? FinalAmount,
     string Currency,
     Guid? AcceptedProviderId,
+    int? EstimatedArrivalMinutes,
+    DateTimeOffset? EstimatedArrivalAt,
     DateTimeOffset CreatedAt,
     DateTimeOffset? AcceptedAt,
     DateTimeOffset? StartedAt,
@@ -72,6 +76,8 @@ internal sealed record AssistanceRequestResponse(
         request.FinalPrice?.Amount,
         request.EstimatedPrice.Currency,
         request.AcceptedProviderId,
+        request.EstimatedArrivalMinutes,
+        request.EstimatedArrivalAt,
         request.CreatedAt,
         request.AcceptedAt,
         request.StartedAt,
@@ -139,7 +145,9 @@ internal static class AssistanceRequestEndpoints
             AcceptAssistanceRequestUseCase useCase,
             CancellationToken ct) =>
         {
-            var result = await useCase.ExecuteAsync(new AcceptAssistanceRequestCommand(id, body.ProviderId), ct);
+            var result = await useCase.ExecuteAsync(
+                new AcceptAssistanceRequestCommand(id, body.ProviderId, body.EstimatedArrivalMinutes),
+                ct);
 
             return result.Accepted
                 ? Results.Ok(result)

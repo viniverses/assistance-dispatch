@@ -53,6 +53,8 @@ internal sealed class AssistanceRequestConfiguration : IEntityTypeConfiguration<
         });
 
         builder.Property(x => x.AcceptedProviderId).HasColumnName("accepted_provider_id");
+        builder.Property(x => x.EstimatedArrivalMinutes).HasColumnName("estimated_arrival_minutes");
+        builder.Ignore(x => x.EstimatedArrivalAt);
         builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(x => x.AcceptedAt).HasColumnName("accepted_at");
         builder.Property(x => x.StartedAt).HasColumnName("started_at");

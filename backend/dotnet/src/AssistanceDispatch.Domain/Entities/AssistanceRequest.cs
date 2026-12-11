@@ -8,6 +8,8 @@ public sealed class AssistanceRequest
 {
     public const int MaxAddressLength = 300;
     public const int MaxCancellationReasonLength = 500;
+    public const int MinEstimatedArrivalMinutes = 1;
+    public const int MaxEstimatedArrivalMinutes = 180;
 
     public Guid Id { get; private set; }
     public Guid InsuredId { get; private set; }
@@ -21,6 +23,11 @@ public sealed class AssistanceRequest
     public Money EstimatedPrice { get; private set; }
     public Money? FinalPrice { get; private set; }
     public Guid? AcceptedProviderId { get; private set; }
+    public int? EstimatedArrivalMinutes { get; private set; }
+    public DateTimeOffset? EstimatedArrivalAt =>
+        AcceptedAt.HasValue && EstimatedArrivalMinutes.HasValue
+            ? AcceptedAt.Value.AddMinutes(EstimatedArrivalMinutes.Value)
+            : null;
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset? AcceptedAt { get; private set; }
     public DateTimeOffset? StartedAt { get; private set; }
@@ -96,13 +103,23 @@ public sealed class AssistanceRequest
         Status = AssistanceRequestStatus.Searching;
     }
 
-    public void Accept(Guid providerId, DateTimeOffset acceptedAt)
+    public static void ValidateEstimatedArrivalMinutes(int? estimatedArrivalMinutes)
+    {
+        if (estimatedArrivalMinutes is < MinEstimatedArrivalMinutes or > MaxEstimatedArrivalMinutes)
+        {
+            throw new DomainException(
+                $"Estimated arrival minutes must be between {MinEstimatedArrivalMinutes} and {MaxEstimatedArrivalMinutes}.");
+        }
+    }
+
+    public void Accept(Guid providerId, DateTimeOffset acceptedAt, int? estimatedArrivalMinutes = null)
     {
         if (providerId == Guid.Empty)
         {
             throw new DomainException("Provider ID is required.");
         }
 
+        ValidateEstimatedArrivalMinutes(estimatedArrivalMinutes);
         EnsureStatus(AssistanceRequestStatus.Searching, nameof(Accept));
 
         if (acceptedAt < CreatedAt)
@@ -113,6 +130,7 @@ public sealed class AssistanceRequest
         Status = AssistanceRequestStatus.Accepted;
         AcceptedProviderId = providerId;
         AcceptedAt = acceptedAt;
+        EstimatedArrivalMinutes = estimatedArrivalMinutes;
     }
 
     public void EnsureCanDeclineOffer()
@@ -182,6 +200,7 @@ public sealed class AssistanceRequest
         Status = AssistanceRequestStatus.Searching;
         AcceptedProviderId = null;
         AcceptedAt = null;
+        EstimatedArrivalMinutes = null;
     }
 
     public void Cancel(DateTimeOffset cancelledAt, string? reason = null)

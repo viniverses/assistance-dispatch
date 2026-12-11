@@ -185,14 +185,22 @@ public static class DependencyInjection
                 }
             });
 
-            if (enableDispatchWorkers)
+            if (!enableDispatchWorkers)
             {
-                var rabbitMqUri = configuration.GetConnectionString("RabbitMq")
-                    ?? "amqp://guest:guest@localhost:5672";
+                x.ConfigureHealthCheckOptions(options => options.Tags.Clear());
+            }
 
-                x.UsingRabbitMq((context, cfg) =>
+            // API-only mode still configures RabbitMQ topology (without receive endpoints or delivery service)
+            // so OutboxMessage.DestinationAddress uses the rabbitmq:// scheme expected by DispatchWorker.
+            var rabbitMqUri = configuration.GetConnectionString("RabbitMq")
+                ?? "amqp://guest:guest@localhost:5672";
+
+            x.UsingRabbitMq((context, cfg) =>
+            {
+                cfg.Host(new Uri(rabbitMqUri));
+
+                if (enableDispatchWorkers)
                 {
-                    cfg.Host(new Uri(rabbitMqUri));
                     cfg.UsePublishMessageScheduler();
 
                     cfg.UseMessageRetry(r =>
@@ -207,14 +215,8 @@ public static class DependencyInjection
                     });
 
                     cfg.ConfigureEndpoints(context);
-                });
-            }
-            else
-            {
-                // API-only mode writes events directly to the PostgreSQL Outbox table without opening
-                // an unused RabbitMQ broker connection or exposing a RabbitMQ bus health check.
-                x.UsingInMemory((_, _) => { });
-            }
+                }
+            });
         });
 
         return services;
