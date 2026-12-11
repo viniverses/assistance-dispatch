@@ -48,4 +48,24 @@ internal sealed class SignalRDispatchNotifier(IHubContext<DispatchHub, IDispatch
             .Group(DispatchHub.OperatorsGroup)
             .NoProviderFoundAlert(new NoProviderFoundAlertMessage(requestId, occurredAt));
     }
+
+    public Task NotifyProviderLocationUpdatedAsync(
+        Guid requestId,
+        Guid providerId,
+        double latitude,
+        double longitude,
+        DateTimeOffset updatedAt,
+        CancellationToken ct = default)
+    {
+        var payload = new ProviderLocationUpdatedMessage(
+            requestId,
+            providerId,
+            latitude,
+            longitude,
+            updatedAt);
+
+        return hubContext.Clients
+            .Groups([DispatchHub.RequestGroup(requestId), DispatchHub.OperatorsGroup])
+            .ProviderLocationUpdated(payload);
+    }
 }

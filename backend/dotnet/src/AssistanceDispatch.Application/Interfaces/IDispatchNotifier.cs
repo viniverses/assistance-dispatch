@@ -23,4 +23,12 @@ public interface IDispatchNotifier
         Guid requestId,
         DateTimeOffset occurredAt,
         CancellationToken ct = default);
+
+    Task NotifyProviderLocationUpdatedAsync(
+        Guid requestId,
+        Guid providerId,
+        double latitude,
+        double longitude,
+        DateTimeOffset updatedAt,
+        CancellationToken ct = default) => Task.CompletedTask;
 }

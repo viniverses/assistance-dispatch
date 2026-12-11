@@ -20,11 +20,19 @@ public sealed record NoProviderFoundAlertMessage(
     Guid RequestId,
     DateTimeOffset OccurredAt);
 
+public sealed record ProviderLocationUpdatedMessage(
+    Guid RequestId,
+    Guid ProviderId,
+    double Latitude,
+    double Longitude,
+    DateTimeOffset UpdatedAt);
+
 public interface IDispatchClient
 {
     Task OfferReceived(OfferReceivedMessage payload);
     Task RequestStatusChanged(RequestStatusChangedMessage payload);
     Task NoProviderFoundAlert(NoProviderFoundAlertMessage payload);
+    Task ProviderLocationUpdated(ProviderLocationUpdatedMessage payload);
 }
 
 public sealed class DispatchHub : Hub<IDispatchClient>
