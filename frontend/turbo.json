@@ -8,7 +8,11 @@
     "build": {
       "dependsOn": ["^build", "sync:maplibre-worker"],
       "outputs": [".next/**", "!.next/cache/**"],
-      "env": ["NEXT_PUBLIC_API_URL", "NEXT_PUBLIC_GOOGLE_MAPS_API_KEY"]
+      "env": [
+        "NEXT_PUBLIC_API_URL",
+        "NEXT_PUBLIC_GOOGLE_MAPS_API_KEY",
+        "NEXT_OUTPUT_STANDALONE"
+      ]
     },
     "dev": {
       "dependsOn": ["sync:maplibre-worker"],

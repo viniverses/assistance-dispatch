@@ -1,0 +1,11 @@
+**/node_modules
+**/.next
+**/.turbo
+**/.vercel
+**/.env*
+**/*.tsbuildinfo
+.git
+.gitignore
+README.md
+apps/*/public/maplibre-gl-worker.mjs
+apps/*/public/maplibre-gl-shared.mjs

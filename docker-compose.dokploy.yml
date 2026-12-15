@@ -1,0 +1,97 @@
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-dispatch}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-dispatch}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-dispatch}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Defina RABBITMQ_PASSWORD}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ./backend/dotnet
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ConnectionStrings__Default: Host=db;Port=5432;Database=${POSTGRES_DB:-dispatch};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
+      ConnectionStrings__RabbitMq: amqp://${RABBITMQ_USER:-dispatch}:${RABBITMQ_PASSWORD:?Defina RABBITMQ_PASSWORD}@rabbitmq:5672
+      Frontend__Origins: https://${CLIENT_DOMAIN:?Defina CLIENT_DOMAIN},https://${PROVIDER_DOMAIN:?Defina PROVIDER_DOMAIN}
+      Database__AutoMigrate: "true"
+      DispatchWorker__External: "false"
+      OpenApi__Enabled: ${OPENAPI_ENABLED:-true}
+
+  client:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        APP_NAME: client
+        PORT: "3000"
+        NEXT_PUBLIC_API_URL: https://${API_DOMAIN:?Defina API_DOMAIN}
+        NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${NEXT_PUBLIC_GOOGLE_MAPS_API_KEY:-}
+    restart: unless-stopped
+    depends_on:
+      - api
+
+  provider:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        APP_NAME: provider
+        PORT: "3001"
+        NEXT_PUBLIC_API_URL: https://${API_DOMAIN:?Defina API_DOMAIN}
+        NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${NEXT_PUBLIC_GOOGLE_MAPS_API_KEY:-}
+    restart: unless-stopped
+    depends_on:
+      - api
+
+  simulator:
+    build:
+      context: ./backend/dotnet
+      dockerfile: tools/ProviderSimulator/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      api:
+        condition: service_started
+    environment:
+      API_BASE_URL: http://api:8080
+      ConnectionStrings__RabbitMq: amqp://${RABBITMQ_USER:-dispatch}:${RABBITMQ_PASSWORD:?Defina RABBITMQ_PASSWORD}@rabbitmq:5672
+
+volumes:
+  pgdata:
+  rabbitmq_data:
